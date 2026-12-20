@@ -7,11 +7,12 @@ APP="$OUT/new/Escher.app"       # moved into place at the end, so a running copy
 RES="$APP/Contents/Resources"
 OLD="$OUT/Escher.app"
 rm -rf "$OUT/new"
-mkdir -p "$OUT/obj" "$APP/Contents/MacOS" "$RES"
-cc -O3 -ffast-math -std=c99 -c "$HERE/../c/escher.c" -o "$OUT/obj/escher.o"
-cc -O3 -ffast-math -std=c99 -c "$HERE/../c/radiosim.c" -o "$OUT/obj/radiosim.o"
+mkdir -p "$APP/Contents/MacOS" "$RES"
+# the C library, by way of CMake (only the library: not the desktop app or its downloads)
+cmake -S "$HERE/.." -B "$OUT/swift-lib" -DCMAKE_BUILD_TYPE=Release -DESCHER_BUILD_CLI=OFF -DESCHER_BUILD_DESKTOP=OFF -DBUILD_TESTING=OFF >/dev/null
+cmake --build "$OUT/swift-lib" --target escher radiosim >/dev/null
 swiftc -O -swift-version 5 -parse-as-library -I "$HERE/CEscher" \
-    "$HERE/App.swift" "$HERE/Engine.swift" "$OUT/obj/escher.o" "$OUT/obj/radiosim.o" -o "$APP/Contents/MacOS/Escher"
+    "$HERE/App.swift" "$HERE/Engine.swift" "$OUT/swift-lib/libescher.a" "$OUT/swift-lib/libradiosim.a" -o "$APP/Contents/MacOS/Escher"
 cp "$HERE/Info.plist" "$APP/Contents/Info.plist"
 # the icon, from docs/icon.png
 SET="$OUT/AppIcon.iconset"

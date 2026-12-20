@@ -1,0 +1,9 @@
+# find_package(escher) gives the targets escher::escher (the library),
+# escher::radiosim (the simulated radio link) and, if it was built,
+# escher::escher_sim (both as one shared library), and the variable
+# ESCHER_WEIGHTS_FILE, the installed weights.
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/escherTargets.cmake")
+set_and_check(ESCHER_WEIGHTS_FILE "@PACKAGE_CMAKE_INSTALL_DATADIR@/escher/escher.bin")
+check_required_components(escher)

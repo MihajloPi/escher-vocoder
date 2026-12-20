@@ -3,6 +3,10 @@
 #ifndef RADIOSIM_H
 #define RADIOSIM_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct radiosim radiosim_t;
 typedef struct {
     float cn0_db;     /* signal power over noise density, dB-Hz */
@@ -39,4 +43,8 @@ typedef struct fmradio fmradio_t;
 fmradio_t *fmradio_open(void);
 void fmradio_close(fmradio_t *f);
 void fmradio_rx(fmradio_t *f, const float *iq, int n, float *audio);
+
+#ifdef __cplusplus
+}
+#endif
 #endif

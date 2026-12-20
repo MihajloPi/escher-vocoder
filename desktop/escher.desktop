@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Escher
+GenericName=Digital voice radio simulator
+Comment=Neural digital voice for VHF and UHF, through a simulated radio link
+Exec=escher-desktop
+Icon=escher
+Terminal=false
+Categories=AudioVideo;Audio;HamRadio;

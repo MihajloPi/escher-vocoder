@@ -1,0 +1,10 @@
+prefix=@ESCHER_PC_PREFIX@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+weights=${prefix}/@CMAKE_INSTALL_DATADIR@/escher/escher.bin
+
+Name: escher
+Description: Neural digital voice for VHF and UHF FM
+Version: @PROJECT_VERSION@
+Cflags: -I${includedir}
+Libs: -L${libdir} -lescher @ESCHER_PC_LIBS@
