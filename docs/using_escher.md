@@ -32,7 +32,8 @@ side runs at 24,000 samples a second.
 2. Give `escher_tx` speech as it comes, in pieces of any size. No pre-emphasis,
    compression or tone. It returns the FM deviation in Hz; leave room for
    `3 * n / 2 + 720` samples.
-3. At the end call `escher_tx_end` and send that too, or the last word is lost.
+3. At the end call `escher_tx_end` and send that too, or the last word is lost. Its
+   300 ms of silence also give the receiver time to notice that the signal is gone.
 
 Into a transmitter:
 
@@ -56,6 +57,10 @@ Into a transmitter:
 2. `escher_rx(e, iq, n, out)`, I and Q interleaved; `out` needs
    `ESCHER_RX_MAX_OUT(n)` floats. It returns nothing while there is no signal.
 3. Play the speech as it is. No squelch or de-emphasis is needed.
+
+When a signal ends, the receiver holds its lock for a second or two, as it may be
+only a fade, and gives silence by itself. Do not add a mute that acts on a short drop in
+signal: in weak, fading signals that takes away words.
 
 ## Receiving from an FM radio's loudspeaker
 
