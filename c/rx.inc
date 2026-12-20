@@ -71,6 +71,9 @@ typedef struct receiver {
     long base, have, cap;
     long next_search, tried;
     int locked;
+    float now, usual;         /* how well the pilots fit in the last step, and normally */
+    int gone;                 /* steps without a signal */
+    int mute; float vol;      /* see gate() */
     /* lock */
     int pol, first, tries, low, seen, solved;
     double ppm, fref, fat, rate, t0;
@@ -762,6 +765,7 @@ again:
     {
         float q = r->solved ? (float)PART : 1, k = powf(0.5f, q);
         r->quick = k * r->quick + (1 - k) * c / sqrtf(q * vv + 1e-12f);
+        r->now = c / sqrtf(vv + 1e-12f);
     }
 
     /* Timing, shown by the pilots only. */
@@ -909,6 +913,29 @@ static void rx_close(escher_t *m) {
     free(r->ph); free(r->r); free(r->tmp); free(r->pow); free(r->bad); free(r->buf); free(r);
 }
 
+/* The lock is kept for most of a second after the signal goes, as it may only
+ * be fading, but the decoder makes voice-like sounds out of noise. So the sound
+ * is turned off once the pilots are gone (a bare carrier has none either) or
+ * the values drown in noise, for long enough: a word in a short fade is still
+ * worth hearing. A transmission ends with 300 ms of silence and the decoder is
+ * some 200 ms behind, which leaves time to be sure. A signal that was strong
+ * does not need as long. snr: of the values, mean log10. */
+#define SURE 6                /* steps */
+#define SURE_STRONG 4
+static void gate(rx_t *r, int got, float snr, float *out, int n) {
+    int gone = got != 2 || r->quick < 1.5f || r->now < 0.5f * r->usual || snr < -0.3f;
+    int sure = r->usual > 3.8f ? SURE_STRONG : SURE;
+    if (gone) r->gone = r->gone + 1 < SURE ? r->gone + 1 : SURE;
+    else { r->gone = r->gone > 2 ? r->gone - 2 : 0; r->usual += 0.1f * (r->now - r->usual); }
+    if (r->gone >= sure) r->mute = 1;
+    else if (r->gone <= 2) r->mute = 0;
+    const float to = r->mute ? 0 : 1, by = 1.0f / HOP;       /* over 10 ms */
+    for (int i = 0; i < n; i++) {
+        r->vol = r->vol < to ? (r->vol + by < to ? r->vol + by : to) : (r->vol - by > to ? r->vol - by : to);
+        out[i] *= r->vol;
+    }
+}
+
 void escher_rx_reset(escher_t *m) {
     rx_t *r = m->rx;
     r->base = r->have = 0; r->locked = 0; r->tried = 0;
@@ -933,7 +960,7 @@ static int receive(escher_t *m, const float *in, int n, float *out, int audio) {
             hit_t h;
             long at, end = r->next_search;
             r->tried = end;
-            if (look(r, end, &h, &at)) { start(m, end, &h, at); dec_reset(m); r->due = -1; }
+            if (look(r, end, &h, &at)) { start(m, end, &h, at); dec_reset(m); r->due = -1; r->usual = 2; r->gone = 0; r->mute = 0; r->vol = 1; }
             else r->next_search += 4 * H;
             continue;
         }
@@ -942,6 +969,7 @@ static int receive(escher_t *m, const float *in, int n, float *out, int audio) {
         if (got == 0 && (r->locked || !heard)) continue;     /* locked anew: the sound goes on. A false start: nothing to end */
         long f0 = r->fr - STEP + WIN - 1 - STEP;             /* number of the first frame handed over */
         float sum = 0;
+        int said = nout;
         /* After a new lock in the middle of things the frames may overlap the
          * last ones heard, or leave a hole: keep the sound on time. */
         double from = r->t0 + (double)f0 * H * (1 + r->ppm);
@@ -973,10 +1001,11 @@ static int receive(escher_t *m, const float *in, int n, float *out, int audio) {
                 for (int i = 0; i < NDATA; i++) { b[i] = v[DATA[i]]; bc[i] = csi[DATA[i] / 2]; v[DATA[i]] = 0; }
                 id_push(&r->id, f0 + t, b, bc);
             }
-            /* too weak, or gone: the decoder fades out by itself */
+            /* too weak, or gone: the decoder is told that it knows nothing */
             if (t >= t0 && nout + (nd + 1) * ESCHER_SPEECH_FRAME <= room) nd++;
         }
         if (nd) nout += decode_frames(m, vs[0], cs[0], nd, out + nout);
+        gate(r, got, sum / (STEP * NC), out + said, nout - said);
         if (got == 2) r->vsnr = 10 * sum / (STEP * NC);
         if (r->id.found && r->id.call[0]) { memcpy(r->call, r->id.call, sizeof r->call); memcpy(r->grid, r->id.grid, sizeof r->grid); }
     }

@@ -52,7 +52,8 @@ typedef struct {
 
 void escher_rx_reset(escher_t *e);
 /* Feed n I/Q pairs, get speech. Returns the number of speech samples written
- * (0 while unlocked). out needs room for ESCHER_RX_MAX_OUT(n) samples. */
+ * (0 while unlocked). When a signal ends the lock is kept for up to a second or
+ * so, with silence as the speech. out needs room for ESCHER_RX_MAX_OUT(n) samples. */
 #define ESCHER_RX_MAX_OUT(n) (2 * (n) + 24000)
 int escher_rx(escher_t *e, const float *iq, int n, float *out);
 /* The same from the loudspeaker (or headphone) audio of an ordinary FM radio,
