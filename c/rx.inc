@@ -73,7 +73,8 @@ typedef struct receiver {
     int locked;
     float now, usual;         /* how well the pilots fit in the last step, and normally */
     int gone;                 /* steps without a signal */
-    int mute; float vol;      /* see gate() */
+    int mute, over, proven, fresh; float vol;                /* see gate() */
+    long ended;               /* where the last lock was lost */
     /* lock */
     int pol, first, tries, low, seen, solved;
     double ppm, fref, fat, rate, t0;
@@ -387,7 +388,7 @@ static void start(escher_t *m, long end, const hit_t *h, long at) {
     if (r->audio) { audio_path(r->path0, (int)h->freq); r->fref = 0; }
     memcpy(r->path, r->path0, sizeof r->path); memset(r->pA, 0, sizeof r->pA); memset(r->pb, 0, sizeof r->pb);
     for (int i = 0; i < NSHAPE; i++) r->pA[i][i] = 1 / (r->spread[i] * r->spread[i]);
-    r->quick = 6; r->pc = r->pv = 0;
+    r->quick = 6; r->pc = r->pv = 0; r->fresh = 1;
     id_reset(&r->id);
 }
 
@@ -829,6 +830,7 @@ again:
     long end = (long)(r->t0 + (double)(r->fr + WIN) * H * (1 + r->ppm));
     if ((fresh && pr < 4.6f) || r->low * STEP >= 16) {
         r->locked = 0;
+        if (!fresh) r->ended = end;
         r->next_search = end > r->tried + 4 * H ? end : r->tried + 4 * H;
         return 0;
     }
@@ -917,18 +919,32 @@ static void rx_close(escher_t *m) {
  * be fading, but the decoder makes voice-like sounds out of noise. So the sound
  * is turned off once the pilots are gone (a bare carrier has none either) or
  * the values drown in noise, for long enough: a word in a short fade is still
- * worth hearing. A transmission ends with 300 ms of silence and the decoder is
- * some 200 ms behind, which leaves time to be sure. A signal that was strong
- * does not need as long. snr: of the values, mean log10. */
+ * worth hearing. A signal that was strong does not need as long, nor does a new
+ * lock that may be a mistake. A transmission ends with 300 ms of no sound at
+ * all, far below what any microphone gives: pilots that go after that mean that
+ * it is over. snr: of the values, mean log10. */
 #define SURE 6                /* steps */
 #define SURE_STRONG 4
+#define SURE_NEW 3
+#define SURE_OVER 2
+#define NOTHING 1e-9f         /* mean square */
 static void gate(rx_t *r, int got, float snr, float *out, int n) {
     int gone = got != 2 || r->quick < 1.5f || r->now < 0.5f * r->usual || snr < -0.3f;
-    int sure = r->usual > 3.8f ? SURE_STRONG : SURE;
+    int sure = r->proven < 4 ? SURE_NEW : r->usual > 3.8f ? SURE_STRONG : SURE;
+    float e = 0;
+    for (int i = 0; i < n; i++) e += out[i] * out[i];
+    if (n && e < NOTHING * (float)n) r->over = 1;
+    else if (!gone && r->gone == 0) r->over = 0;
+    if (r->over) sure = SURE_OVER;
     if (gone) r->gone = r->gone + 1 < SURE ? r->gone + 1 : SURE;
-    else { r->gone = r->gone > 2 ? r->gone - 2 : 0; r->usual += 0.1f * (r->now - r->usual); }
-    if (r->gone >= sure) r->mute = 1;
-    else if (r->gone <= 2) r->mute = 0;
+    else {
+        /* a new lock's first look is at half a second, which may be the end of the last transmission */
+        if (!r->fresh) r->gone = r->gone > 2 ? r->gone - 2 : 0;
+        r->usual += 0.1f * (r->now - r->usual); r->proven++;
+    }
+    r->fresh = 0;
+    if (r->gone >= sure && !r->mute) { r->mute = 1; r->gone = SURE; }
+    else if (r->gone <= 2 && !(r->over && gone)) r->mute = 0;
     const float to = r->mute ? 0 : 1, by = 1.0f / HOP;       /* over 10 ms */
     for (int i = 0; i < n; i++) {
         r->vol = r->vol < to ? (r->vol + by < to ? r->vol + by : to) : (r->vol - by > to ? r->vol - by : to);
@@ -938,7 +954,7 @@ static void gate(rx_t *r, int got, float snr, float *out, int n) {
 
 void escher_rx_reset(escher_t *m) {
     rx_t *r = m->rx;
-    r->base = r->have = 0; r->locked = 0; r->tried = 0;
+    r->base = r->have = 0; r->locked = 0; r->tried = 0; r->ended = -(SEARCH[1] + WIN) * H;
     r->next_search = (SEARCH[0] + 1) * H;
     r->call[0] = r->grid[0] = 0;
     id_reset(&r->id);
@@ -960,7 +976,8 @@ static int receive(escher_t *m, const float *in, int n, float *out, int audio) {
             hit_t h;
             long at, end = r->next_search;
             r->tried = end;
-            if (look(r, end, &h, &at)) { start(m, end, &h, at); dec_reset(m); r->due = -1; r->usual = 2; r->gone = 0; r->mute = 0; r->vol = 1; }
+            if (look(r, end, &h, &at)) { start(m, end, &h, at); dec_reset(m); r->due = -1; r->usual = 2; r->over = r->proven = 0;
+                r->mute = end - r->ended < (SEARCH[1] + WIN) * H; r->gone = r->mute ? SURE : 0; r->vol = r->mute ? 0 : 1; }
             else r->next_search += 4 * H;
             continue;
         }

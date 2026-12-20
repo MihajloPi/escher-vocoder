@@ -33,7 +33,8 @@ side runs at 24,000 samples a second.
    compression or tone. It returns the FM deviation in Hz; leave room for
    `3 * n / 2 + 720` samples.
 3. At the end call `escher_tx_end` and send that too, or the last word is lost. Its
-   300 ms of silence also give the receiver time to notice that the signal is gone.
+   300 ms of complete silence also tell the receiver that this is the end. So do not
+   put a noise gate that gives complete silence between words ahead of Escher.
 
 Into a transmitter:
 
