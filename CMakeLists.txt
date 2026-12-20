@@ -13,7 +13,14 @@
 # As a dependency (add_subdirectory or FetchContent) it only builds the library:
 #   target_link_libraries(my_program PRIVATE escher::escher)
 # and ESCHER_WEIGHTS_FILE is the path of the weights. See docs/library.md.
+# CMake 3.20 or later (ctest --test-dir, the CPack settings for the installer).
+# Tested with 3.20 and 4.5.
 cmake_minimum_required(VERSION 3.20)
+# Downloaded files get the time they were unpacked (3.24 and later), so that a new
+# download rebuilds what depends on it.
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
 project(escher VERSION 0.1.3 LANGUAGES C)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -118,13 +125,13 @@ if(ESCHER_INSTALL)
     if(ESCHER_SHARED)
         list(APPEND targets escher_shared)
     endif()
-    install(TARGETS ${targets} EXPORT escherTargets
+    install(TARGETS ${targets} EXPORT escherTargets COMPONENT dev
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-    install(EXPORT escherTargets NAMESPACE escher:: DESTINATION ${ESCHER_CMAKE_DIR})
-    install(FILES ${ESCHER_WEIGHTS} DESTINATION ${CMAKE_INSTALL_DATADIR}/escher)
+    install(EXPORT escherTargets NAMESPACE escher:: DESTINATION ${ESCHER_CMAKE_DIR} COMPONENT dev)
+    install(FILES ${ESCHER_WEIGHTS} DESTINATION ${CMAKE_INSTALL_DATADIR}/escher COMPONENT dev)
     configure_package_config_file(cmake/escherConfig.cmake.in
         ${PROJECT_BINARY_DIR}/escherConfig.cmake INSTALL_DESTINATION ${ESCHER_CMAKE_DIR}
         PATH_VARS CMAKE_INSTALL_DATADIR)
@@ -132,7 +139,7 @@ if(ESCHER_INSTALL)
     write_basic_package_version_file(${PROJECT_BINARY_DIR}/escherConfigVersion.cmake
         COMPATIBILITY SameMinorVersion)
     install(FILES ${PROJECT_BINARY_DIR}/escherConfig.cmake ${PROJECT_BINARY_DIR}/escherConfigVersion.cmake
-        DESTINATION ${ESCHER_CMAKE_DIR})
+        DESTINATION ${ESCHER_CMAKE_DIR} COMPONENT dev)
     if(MATH_LIBRARY)
         set(ESCHER_PC_LIBS "-lm")
     endif()
@@ -144,7 +151,7 @@ if(ESCHER_INSTALL)
         string(APPEND ESCHER_PC_PREFIX "/..")
     endforeach()
     configure_file(cmake/escher.pc.in ${PROJECT_BINARY_DIR}/escher.pc @ONLY)
-    install(FILES ${PROJECT_BINARY_DIR}/escher.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+    install(FILES ${PROJECT_BINARY_DIR}/escher.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig COMPONENT dev)
 endif()
 
 # --------------------------------------------------------------------- CLI
@@ -153,7 +160,7 @@ if(ESCHER_BUILD_CLI)
     set_target_properties(escher_cli PROPERTIES OUTPUT_NAME escher)
     escher_optimise(escher_cli)
     target_link_libraries(escher_cli PRIVATE escher)
-    install(TARGETS escher_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(TARGETS escher_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT cli)
 endif()
 
 # ----------------------------------------------------------------- desktop
@@ -163,6 +170,7 @@ endif()
 
 if(ESCHER_TOP)
     include(CTest)
+    include(cmake/packaging.cmake)       # cpack: Windows installer, zip and tar archives
 endif()
 if(ESCHER_TOP AND BUILD_TESTING AND ESCHER_BUILD_DESKTOP)
     # Ten seconds of a voice through the whole chain, without a window or a

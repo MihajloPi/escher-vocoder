@@ -16,16 +16,13 @@ set(GLFW_BUILD_WAYLAND ${ESCHER_GLFW_WAYLAND} CACHE BOOL "" FORCE)
 
 FetchContent_Declare(glfw
     URL https://github.com/glfw/glfw/releases/download/3.4/glfw-3.4.zip
-    URL_HASH SHA256=b5ec004b2712fd08e8861dc271428f048775200a2df719ccf575143ba749a3e9
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    URL_HASH SHA256=b5ec004b2712fd08e8861dc271428f048775200a2df719ccf575143ba749a3e9)
 FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.9b-docking.tar.gz   # the docking branch
-    URL_HASH SHA256=466fdef9b18de15f0bb6e288e3d00ffa3d82200ec458ce5e4f724a161d9528a5
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    URL_HASH SHA256=466fdef9b18de15f0bb6e288e3d00ffa3d82200ec458ce5e4f724a161d9528a5)
 FetchContent_Declare(miniaudio
     URL https://github.com/mackron/miniaudio/archive/refs/tags/0.11.21.tar.gz
-    URL_HASH SHA256=6afb5c231613d2fab4f1c668b7243ff9a7d6d78a7f5a2692c133f026fe508506
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    URL_HASH SHA256=6afb5c231613d2fab4f1c668b7243ff9a7d6d78a7f5a2692c133f026fe508506)
 FetchContent_MakeAvailable(glfw imgui miniaudio)   # imgui and miniaudio have no CMake build: only unpacked
 
 find_package(OpenGL REQUIRED)
@@ -107,15 +104,15 @@ endif()
 # ------------------------------------------------------------------ install
 include(GNUInstallDirs)
 if(APPLE)
-    install(TARGETS escher_desktop BUNDLE DESTINATION .)
+    install(TARGETS escher_desktop BUNDLE DESTINATION . COMPONENT desktop)
 elseif(WIN32)
-    install(TARGETS escher_desktop RUNTIME DESTINATION bin)
-    install(FILES ${ESCHER_WEIGHTS} ${FONTS} DESTINATION bin)
-    install(FILES ${VOICES} DESTINATION bin/voices)
+    install(TARGETS escher_desktop RUNTIME DESTINATION bin COMPONENT desktop)
+    install(FILES ${ESCHER_WEIGHTS} ${FONTS} DESTINATION bin COMPONENT desktop)
+    install(FILES ${VOICES} DESTINATION bin/voices COMPONENT desktop)
 else()
-    install(TARGETS escher_desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    install(FILES ${ESCHER_WEIGHTS} ${FONTS} DESTINATION ${CMAKE_INSTALL_DATADIR}/escher)
-    install(FILES ${VOICES} DESTINATION ${CMAKE_INSTALL_DATADIR}/escher/voices)
-    install(FILES escher.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-    install(FILES ${PROJECT_SOURCE_DIR}/docs/icon.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/1024x1024/apps RENAME escher.png)
+    install(TARGETS escher_desktop RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT desktop)
+    install(FILES ${ESCHER_WEIGHTS} ${FONTS} DESTINATION ${CMAKE_INSTALL_DATADIR}/escher COMPONENT desktop)
+    install(FILES ${VOICES} DESTINATION ${CMAKE_INSTALL_DATADIR}/escher/voices COMPONENT desktop)
+    install(FILES escher.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT desktop)
+    install(FILES ${PROJECT_SOURCE_DIR}/docs/icon.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/1024x1024/apps RENAME escher.png COMPONENT desktop)
 endif()

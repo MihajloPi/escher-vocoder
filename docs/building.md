@@ -2,7 +2,8 @@
 
 Everything is built with CMake: the library, the `escher` command-line tool, the
 desktop app and the self-test. This guide has the steps for each system, the
-options, what comes out where, offline builds, and the Python tools.
+options, what comes out where, the Windows installer, offline builds, and the Python
+tools.
 
 - [What you need](#what-you-need)
 - [Build and test](#build-and-test)
@@ -12,6 +13,7 @@ options, what comes out where, offline builds, and the Python tools.
 - [Options](#options)
 - [What is built](#what-is-built)
 - [Installing](#installing)
+- [The Windows installer and other packages](#the-windows-installer-and-other-packages)
 - [Building offline](#building-offline)
 - [Using the library from another CMake project](#using-the-library-from-another-cmake-project)
 - [The Mac app](#the-mac-app)
@@ -22,7 +24,7 @@ options, what comes out where, offline builds, and the Python tools.
 
 | | Library and tool | Desktop app as well |
 |---|---|---|
-| CMake | 3.20 or later | 3.20 or later |
+| CMake | 3.20 or later (tested with 3.20 and 4.5) | 3.20 or later |
 | Compiler | any C99 compiler | and a C++17 compiler: Visual Studio 2019 16.8 or later, GCC 9, Clang 10, Xcode 12 |
 | Libraries | none | Linux: X11 and OpenGL headers. GLFW, Dear ImGui and miniaudio are downloaded by CMake |
 | Network | none | at the first configure, about 5 MB from GitHub |
@@ -179,6 +181,53 @@ cmake --install build --config Release --prefix /path/to/escher
 On Windows the installed folder can be zipped and copied as it is. On Linux, install
 to `/usr/local` (the default prefix) or `~/.local` to get the menu entry.
 
+## The Windows installer and other packages
+
+CPack, which comes with CMake, makes the packages from a Release build. On Windows the
+installer needs [NSIS](https://nsis.sourceforge.io) 3 (`winget install NSIS.NSIS`, or
+`choco install nsis`):
+
+```bat
+cmake -B build
+cmake --build build --config Release
+cd build
+cpack -C Release
+```
+
+This makes, in `build\packages\`:
+
+| File | |
+|---|---|
+| `Escher-0.1.3-win64.exe` | the installer |
+| `Escher-0.1.3-win64.zip` | the portable app: unpack anywhere and run `bin\escher-desktop.exe` |
+| `*.sha256` | the checksum of each |
+
+The installer shows the licence, then lets you choose what to install:
+
+| Part | |
+|---|---|
+| Escher desktop app | always: the app, the weights, fonts and voices |
+| Command-line tool | `escher.exe`; chosen by default |
+| Files for programmers | the library, headers, CMake package and `escher.pc` ([library.md](library.md)); not chosen by default |
+
+It installs into `C:\Program Files\Escher` (it asks for administrator rights), and can
+put `bin\` on `PATH` so that `escher` works from any terminal, add a desktop shortcut,
+and add *Escher* and *Uninstall* to the Start menu. Escher appears in *Settings → Apps*,
+where it can be removed. Installing a new version removes the old one first. Your
+panel layout is kept in `%APPDATA%\Escher` and stays when Escher is uninstalled.
+
+To make only one of the two: `cpack -C Release -G NSIS` or `-G ZIP`.
+
+The installer is not signed, so Windows SmartScreen warns about it on other
+computers ("Windows protected your PC" → *More info* → *Run anyway*). To avoid that,
+sign `escher-desktop.exe`, `escher.exe` and the installer with a code-signing
+certificate (`signtool sign`).
+
+The CI builds both on every push: the `escher-windows-installer` artifact
+([Continuous integration](#continuous-integration)).
+
+On macOS `cpack` makes a `.dmg` with the app and a `.tar.gz`; on Linux a `.tar.gz`.
+
 ## Building offline
 
 The desktop app's three libraries are downloaded at the first configure, each checked
@@ -231,7 +280,8 @@ It needs Xcode's command-line tools and CMake, and runs on macOS 13 or later.
 
 `.github/workflows/build.yml` builds on Ubuntu, macOS and Windows on every push and pull
 request, runs the self-test, installs, and keeps the installed result of each as a
-downloadable artifact (`escher-Linux`, `escher-macOS`, `escher-Windows`).
+downloadable artifact (`escher-Linux`, `escher-macOS`, `escher-Windows`). On Windows it
+also makes the installer and the portable zip (`escher-windows-installer`).
 
 ## Python tools
 
