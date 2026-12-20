@@ -7,6 +7,8 @@ by Pieter Ibelings (N4IP) and Claude
 Neural digital voice for VHF and UHF radio. Speech goes out as a
 constant-envelope signal that an FM transmitter can send, and comes back as
 16 kHz speech, at signal levels where ordinary FM is only noise.
+It is made to sound like the person talking, without the robotic, buzzy sound
+common in digital vocoders.
 
 Escher is based on [**Mondrian**](https://github.com/ibelinp/mondrian-vocoder), its sister for HF and SSB radios.
 
