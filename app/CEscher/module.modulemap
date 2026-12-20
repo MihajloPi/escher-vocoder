@@ -1,0 +1,5 @@
+module CEscher {
+    header "../../c/escher.h"
+    header "../../c/radiosim.h"
+    export *
+}

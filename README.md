@@ -1,0 +1,156 @@
+# Escher
+
+by Pieter Ibelings (N4IP) and Claude
+
+**E**nvelope-**S**teady **C**ontinuous-p**H**ase **E**ncoded **R**adio.
+
+Neural digital voice for VHF and UHF radio. Speech goes out as a
+constant-envelope signal that an FM transmitter can send, and comes back as
+16 kHz speech, at signal levels where ordinary FM is only noise.
+
+<img src="docs/icon.png" width="140" alt="Escher icon: an FM wave of constant height">
+
+## Hear it
+
+[![Spectrograms of the original, ordinary FM and Escher](docs/demo.png)](https://ibelinp.github.io/escher-vocoder-demo/)
+
+Click the picture to play the video and samples on the [listening page](https://ibelinp.github.io/escher-vocoder-demo/) (GitHub
+does not play them here). The video is 31 seconds ([file](docs/demo.mp4)): the original, then ordinary FM, then
+Escher, with the same transmitter power and the same noise (37 dB-Hz: in a 12.5
+kHz channel the noise is 2.5 times as strong as the signal). The FM has the usual
+5 kHz deviation.
+
+| | Original | Ordinary FM | Escher |
+|---|---|---|---|
+| Low-voiced man, 37 dB-Hz | [WAV](docs/audio/low_voiced_man_original.wav) | [WAV](docs/audio/low_voiced_man_37dB_fm.wav) | [WAV](docs/audio/low_voiced_man_37dB_escher.wav) |
+| Low-voiced man, 34 dB-Hz | | [WAV](docs/audio/low_voiced_man_34dB_fm.wav) | [WAV](docs/audio/low_voiced_man_34dB_escher.wav) |
+| Japanese woman, 37 dB-Hz | [WAV](docs/audio/japanese_woman_original.wav) | [WAV](docs/audio/japanese_woman_37dB_fm.wav) | [WAV](docs/audio/japanese_woman_37dB_escher.wav) |
+| Japanese woman, 34 dB-Hz | | [WAV](docs/audio/japanese_woman_34dB_fm.wav) | [WAV](docs/audio/japanese_woman_34dB_escher.wav) |
+
+Neither voice was used in training. The radio link is simulated; the codec is the
+C library in this repository. Sources: [app/voices](app/voices/README.md).
+
+## What it does
+
+![Speech quality against signal strength](docs/quality.png)
+
+| Signal over noise density | Escher, from I/Q | Escher, from an FM radio's loudspeaker | FM, 5 kHz deviation | FM, 2.5 kHz |
+|---|---|---|---|---|
+| 31 dB-Hz | 1.60 | no reception | noise | noise |
+| 34 | 1.98 | no reception | noise | noise |
+| 37 | 2.23 | no reception | noise | noise |
+| 40 | 2.44 | 1.18 | 1.12 | 1.08 |
+| 43 | 2.50 | 2.35 | 1.13 | 1.11 |
+| 46 | 2.58 | 2.55 | 1.29 | 1.22 |
+| 49 | 2.59 | 2.56 | 1.59 | 1.41 |
+| 52 | 2.58 | 2.60 | 1.77 | 1.53 |
+| 60 | 2.61 | 2.58 | 2.10 | 1.86 |
+
+PESQ, mean of 10 speakers, steady signal, same transmitter power, simulated. FM
+at 5 kHz is what most 2 m and 70 cm radios send; 2.5 kHz is for 12.5 kHz
+channels. PESQ also counts against FM that its audio stops at 3 kHz. The I/Q
+column was checked with real radio chips over a cable, from 28 to 60 dB-Hz:
+within 0.05.
+
+- **Two receivers for one signal.** From I/Q for the best range, or from the
+  loudspeaker audio of an ordinary FM radio when there is no SDR.
+- **Finds and follows the signal by itself:** up to 8.5 kHz off tune, sliding up to
+  400 Hz per second, in fading up to 120 Hz (mobile and aircraft).
+- **Noise blanker** for ignition and power line noise.
+- **Callsign and grid locator** are sent beside the voice, every 2.4 seconds.
+- **Plain C99, no dependencies,** one 17 MB weights file.
+
+## The signal
+
+| | |
+|---|---|
+| Envelope | constant, so any FM power amplifier can send it at full power |
+| Occupied bandwidth (99%) | 6.1 kHz |
+| Power outside 12.5 kHz | -50 dB |
+| Power in the next 12.5 kHz channel | -74 dB |
+| Deviation | 3.5 kHz peak, 1.04 kHz rms |
+| Audio band of the drive | 400 to 2,067 Hz |
+| Frame | 30 ms: 44 voice values, 12 pilots, 2 data bits |
+| Delay, mouth to ear | 278 ms, without sound cards, radios and computing |
+
+![Transmitted spectrum](docs/spectrum.png)
+
+There is no bitstream and no conventional speech codec. A neural encoder turns
+speech into 44 numbers every 30 ms, those numbers steer the phase of the
+transmitter, and a neural decoder turns what is received back into speech. Weak
+signals make the voice rougher little by little instead of cutting it off.
+
+## Use it
+
+```c
+#include "escher.h"
+
+escher_t *e = escher_open("weights/escher.bin");
+
+/* transmit: 16 kHz speech in, FM deviation in Hz out, 24,000 a second */
+escher_tx_set_id(e, "W1AW", "FN31");
+int n = escher_tx(e, speech, 480, deviation);
+
+/* receive: 24 kHz I/Q in, 16 kHz speech out */
+int m = escher_rx(e, iq, 1440, speech_out);
+```
+
+Compile `c/escher.c` with `-O3 -ffast-math` and link the maths library. See
+[docs/using_escher.md](docs/using_escher.md) for buffers, threads, sample rates
+and how to drive an FM transmitter.
+
+This is version 0.1. Both ends need the same weights file, and a later version may
+change the signal or the weights so that it no longer works with this one.
+
+On files, from the command line:
+
+```
+make -C c
+build/escher tx weights/escher.bin speech.f32 deviation.f32 W1AW FN31
+build/escher rx weights/escher.bin iq.f32 speech.f32
+build/escher rxaudio weights/escher.bin audio.f32 speech.f32
+```
+
+One core of an Apple M5 Max receives at about 11 times real time and transmits
+at about 60 times, with 72 MB of memory.
+
+**Mac app:** `app/build.sh weights/escher.bin` builds `build/Escher.app`.
+It sends your voice or a recording through a simulated radio link, next to
+ordinary FM, with sliders for signal strength, tuning and fading.
+
+## What is here
+
+| Path | What |
+|---|---|
+| `c/` | the library (`escher.h`, `escher.c`), a command-line tool, a simulated radio link |
+| `weights/escher.bin` | the trained networks, 8-bit |
+| `app/` | the Mac app |
+| `docs/using_escher.md` | how to put Escher in your own program |
+| `tools/quality.py`, `tools/make_demo.py` | make the graphs, numbers and samples on this page |
+| `tools/gain.py` | measures the gain over ordinary FM in dB |
+
+The training code is not included. Nothing here needs it: the C library and the weights
+are all it takes to send and receive.
+
+## Credits
+
+Escher shares its speech networks with Mondrian, a neural voice mode for HF, and
+builds on the idea of FreeDV RADE by David Rowe and Jean-Marc Valin. D. Rowe and
+T. Bece have described a version of RADE for FM land mobile radio
+(arXiv:2509.17286).
+
+The decoder builds voiced speech from harmonics and noise (R. McAulay and T.
+Quatieri, 1986; X. Serra and J. Smith, 1990; DDSP, J. Engel et al., 2020), and
+training uses discriminators in the style of HiFi-GAN (J. Kong et al., 2020).
+
+**Training speech.** Three public collections, all [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): LibriSpeech
+(V. Panayotov et al., 2015), the CSTR VCTK Corpus 0.92 (J. Yamagishi, C. Veaux and K.
+MacDonald, University of Edinburgh, 2019) and FLEURS (A. Conneau et al., 2022). The
+recordings were converted to 16 kHz, selected, and in part altered with simulated
+microphones, rooms, speech processors and noise.
+
+## License
+
+The code and the weights are MIT, see [LICENSE](LICENSE). The voice recordings in
+`app/voices` and `docs`, also inside the video, are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); who made them and what was
+changed is in [app/voices](app/voices/README.md).

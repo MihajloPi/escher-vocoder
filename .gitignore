@@ -1,0 +1,10 @@
+runs
+data
+__pycache__/
+*.pyc
+*.pt
+*.bin
+.DS_Store
+build/
+samples/
+!weights/escher.bin
