@@ -64,6 +64,36 @@ within 0.05.
 - **Callsign and grid locator** are sent beside the voice, every 2.4 seconds.
 - **Plain C99, no dependencies,** one 17 MB weights file.
 
+## Measured on the bench, against RADE BBFM and FM
+
+![Speech quality of Escher, RADE BBFM and FM against signal strength](docs/compare/pesq.png)
+
+Escher, [RADE BBFM](https://freedv.org/rade-bbfm/) and ordinary FM with the same carrier
+power, from a Rohde & Schwarz SMCV100B through a 30 dB attenuator and cable into an Icom
+IC-R8600 (points, with 95 % confidence intervals), and simulated (lines). Steady signal and
+Rayleigh fading at 25 Hz; received from I/Q (SDR) and through an FM radio's discriminator.
+
+Signal needed for less than 20 % of words wrong (Whisper speech recogniser), measured by
+cable:
+
+| Receiver | System | Steady | Fading 25 Hz |
+|---|---|---|---|
+| SDR (I/Q) | **Escher** | **33.0 dB-Hz** (−134.8 dBm) | **37.2 dB-Hz** (−130.6 dBm) |
+| | RADE BBFM, its own sync | 40.7 (−127.1) | 44.1 (−123.7) |
+| | RADE BBFM, ideal sync | 38.2 (−129.6) | 40.8 (−127.0) |
+| FM radio | **Escher** | **41.4** (−126.4) | **43.6** (−124.2) |
+| | RADE BBFM, its own sync | 42.5 (−125.3) | 46.0 (−121.8) |
+| | FM, 5 kHz deviation | 48.8 (−119.0) | over 55 |
+
+dBm at the input of this receiver (noise figure 6.2 dB). "Ideal sync" is told the signal's
+timing and tuning, which no real receiver knows. On strong signals RADE BBFM scores higher
+PESQ, about 2.7 against 2.5, but PESQ is known to judge neural vocoders unreliably: in a
+first blind listening test at 55 dB-Hz, Escher was preferred in 13 of 20 pairs (one
+listener). Escher is the larger of the two: about 15 million weights against 2.7 million,
+and about 20 times the processing to receive, still only a tenth of one core of a recent
+Mac. Method, word errors, impairments, the listening test, processing and limits:
+[docs/comparison.md](docs/comparison.md).
+
 ## The signal
 
 | | |
@@ -167,8 +197,9 @@ been shown on two commercial UHF radios; its authors report intelligible speech 
 -127 dBm.
 
 Escher can also receive from an FM radio's loudspeaker, but reaches furthest from I/Q,
-where it does not need the FM demodulator, which fails on weak signals. The two have not
-been compared side by side.
+where it does not need the FM demodulator, which fails on weak signals. The two are
+compared [above](#measured-on-the-bench-against-rade-bbfm-and-fm) and in
+[docs/comparison.md](docs/comparison.md).
 More in [their paper](https://arxiv.org/abs/2509.17286).
 
 ## Mondrian, its sister for HF
