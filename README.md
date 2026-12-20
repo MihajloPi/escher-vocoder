@@ -8,6 +8,8 @@ Neural digital voice for VHF and UHF radio. Speech goes out as a
 constant-envelope signal that an FM transmitter can send, and comes back as
 16 kHz speech, at signal levels where ordinary FM is only noise.
 
+Escher is based on [**Mondrian**](https://github.com/ibelinp/mondrian-vocoder), its sister for HF and SSB radios.
+
 <img src="docs/icon.png" width="140" alt="Escher icon: an FM wave of constant height">
 
 ## Hear it
@@ -154,9 +156,16 @@ breaks compatibility gets a new signal number.
 The training code is not included. Nothing here needs it: the C library and the weights
 are all it takes to send and receive.
 
+## Mondrian, its sister for HF
+
+Escher is based on [Mondrian](https://github.com/ibelinp/mondrian-vocoder) and uses the same kind of speech networks. Mondrian
+spreads the voice over 47 carriers in an SSB channel; Escher puts it in the phase of one
+carrier of constant strength, which is what FM transmitters need.
+[Hear Mondrian](https://ibelinp.github.io/mondrian-vocoder-demo/).
+
 ## Credits
 
-Escher shares its speech networks with Mondrian, a neural voice mode for HF, and
+Escher shares its speech networks with [Mondrian](https://github.com/ibelinp/mondrian-vocoder), a neural voice mode for HF, and
 builds on the idea of FreeDV RADE by David Rowe and Jean-Marc Valin. D. Rowe and
 T. Bece have described a version of RADE for FM land mobile radio
 (arXiv:2509.17286).
