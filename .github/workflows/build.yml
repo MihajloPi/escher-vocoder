@@ -1,6 +1,5 @@
 # Builds the library, the command-line tool and the desktop app on Linux, macOS
-# and Windows, runs the self-test, and keeps the installed result; on Windows
-# also the installer and the portable zip.
+# and Windows, runs the self-test, and keeps the packages.
 name: build
 
 on:
@@ -34,25 +33,22 @@ jobs:
       - name: Install
         run: cmake --install build --config Release --prefix dist
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: escher-${{ runner.os }}
-          path: dist
-
-      # The Windows installer (NSIS) and the portable zip, from cmake/packaging.cmake.
-      - name: Windows installer
+      - name: NSIS, for the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
-        working-directory: build
         run: |
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and
               -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
             choco install nsis -y --no-progress
           }
-          cpack -C Release
+
+      # escher-<version>-win64.exe and .zip, -Darwin.zip, -Linux.tar.gz (cmake/packaging.cmake)
+      - name: Packages
+        working-directory: build
+        run: cpack -C Release
 
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
         with:
-          name: escher-windows-installer
-          path: build/packages/Escher-*
+          name: escher-${{ runner.os }}
+          path: build/packages/escher-*
+          if-no-files-found: error

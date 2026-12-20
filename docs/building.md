@@ -198,8 +198,8 @@ This makes, in `build\packages\`:
 
 | File | |
 |---|---|
-| `Escher-0.1.3-win64.exe` | the installer |
-| `Escher-0.1.3-win64.zip` | the portable app: unpack anywhere and run `bin\escher-desktop.exe` |
+| `escher-0.1.3-win64.exe` | the installer |
+| `escher-0.1.3-win64.zip` | the portable app: unpack anywhere and run `bin\escher-desktop.exe` |
 | `*.sha256` | the checksum of each |
 
 The installer shows the licence, then lets you choose what to install:
@@ -223,10 +223,15 @@ computers ("Windows protected your PC" → *More info* → *Run anyway*). To avo
 sign `escher-desktop.exe`, `escher.exe` and the installer with a code-signing
 certificate (`signtool sign`).
 
-The CI builds both on every push: the `escher-windows-installer` artifact
+The CI builds both on every push: the `escher-Windows` artifact
 ([Continuous integration](#continuous-integration)).
 
-On macOS `cpack` makes a `.dmg` with the app and a `.tar.gz`; on Linux a `.tar.gz`.
+On the other systems the same commands make, in `build/packages/`:
+
+| System | File | |
+|---|---|---|
+| macOS | `escher-0.1.3-Darwin.zip` | `EscherDesktop.app` and the command-line tool, for the kind of Mac that built it (Apple silicon or Intel) |
+| Linux | `escher-0.1.3-Linux.tar.gz` | the app, the command-line tool and the files for programmers |
 
 ## Building offline
 
@@ -279,9 +284,10 @@ It needs Xcode's command-line tools and CMake, and runs on macOS 13 or later.
 ## Continuous integration
 
 `.github/workflows/build.yml` builds on Ubuntu, macOS and Windows on every push and pull
-request, runs the self-test, installs, and keeps the installed result of each as a
-downloadable artifact (`escher-Linux`, `escher-macOS`, `escher-Windows`). On Windows it
-also makes the installer and the portable zip (`escher-windows-installer`).
+request, runs the self-test, tries the install, and keeps the
+[packages](#the-windows-installer-and-other-packages) of each as a downloadable artifact
+(`escher-Linux`, `escher-macOS`, `escher-Windows`). GitHub wraps an artifact in a zip of
+its own: unpack that to get the files named above.
 
 ## Python tools
 

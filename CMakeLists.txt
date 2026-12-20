@@ -170,7 +170,7 @@ endif()
 
 if(ESCHER_TOP)
     include(CTest)
-    include(cmake/packaging.cmake)       # cpack: Windows installer, zip and tar archives
+    include(cmake/packaging.cmake)       # cpack: Windows installer, zip and tar.gz
 endif()
 if(ESCHER_TOP AND BUILD_TESTING AND ESCHER_BUILD_DESKTOP)
     # Ten seconds of a voice through the whole chain, without a window or a

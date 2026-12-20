@@ -3,9 +3,11 @@
 #   cmake --build build --config Release
 #   cpack --config build/CPackConfig.cmake -C Release      (in the build folder: cpack -C Release)
 #
-# Windows: Escher-<version>-win64.exe, an installer (needs NSIS, https://nsis.sourceforge.io),
-#          and Escher-<version>-win64.zip, the app and the tool to unpack anywhere.
-# Elsewhere: a .tar.gz (and on macOS a .dmg with the app).
+# In build/packages:
+#   Windows  escher-<version>-win64.exe, an installer (needs NSIS, https://nsis.sourceforge.io),
+#            and escher-<version>-win64.zip, the app and the tool to unpack anywhere
+#   macOS    escher-<version>-Darwin.zip, the app and the tool
+#   Linux    escher-<version>-Linux.tar.gz, everything
 #
 # The installer offers three parts: the desktop app (always), the command-line
 # tool, and the files for programmers (library, headers, CMake package).
@@ -18,6 +20,14 @@ set(CPACK_PACKAGE_INSTALL_DIRECTORY "Escher")
 set(CPACK_RESOURCE_FILE_LICENSE ${PROJECT_SOURCE_DIR}/LICENSE)
 set(CPACK_PACKAGE_CHECKSUM SHA256)
 set(CPACK_OUTPUT_FILE_PREFIX packages)
+if(NOT WIN32)
+    set(ESCHER_PACKAGE_SYSTEM ${CMAKE_SYSTEM_NAME})      # Darwin, Linux
+elseif(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(ESCHER_PACKAGE_SYSTEM win64)
+else()
+    set(ESCHER_PACKAGE_SYSTEM win32)
+endif()
+set(CPACK_PACKAGE_FILE_NAME escher-${PROJECT_VERSION}-${ESCHER_PACKAGE_SYSTEM})
 
 # Start menu entry (and, if chosen, a desktop shortcut) for the desktop app.
 if(ESCHER_BUILD_DESKTOP AND NOT APPLE)
@@ -59,7 +69,7 @@ if(WIN32)
     # started from the installer, the app would run elevated, and Windows does not
     # let files be dropped on an elevated window.
 elseif(APPLE)
-    set(CPACK_GENERATOR DragNDrop TGZ)
+    set(CPACK_GENERATOR ZIP)
 else()
     set(CPACK_GENERATOR TGZ)
 endif()
