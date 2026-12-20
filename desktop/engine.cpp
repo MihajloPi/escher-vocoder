@@ -45,12 +45,12 @@ Engine::Engine(const std::string &weights) {
         break;                            // the first folder that has voices
     }
 
-    const int nmax = NSIG + 720;
+    const int nmax = SIGNAL_STEP + 720;
     speech_.assign(STEP, 0); out_.assign(STEP, 0);
     dev_.assign(nmax, 0); iq_.assign(2 * nmax, 0); iq_fm_.assign(2 * nmax, 0);
     rx_.assign(ESCHER_RX_MAX_OUT(nmax), 0);
     db_.assign(SPAN, 0); audible_.assign(nmax, 0);
-    view_.assign(4 * NSIG, 0);            // the last 120 ms, for the spectrum
+    view_.assign(4 * SIGNAL_STEP, 0);            // the last 120 ms, for the spectrum
 
     if (!voices_.empty()) select_voice(0);
 }
@@ -175,7 +175,7 @@ void Engine::work() {
 }
 
 bool Engine::produce() {
-    const int step = STEP, nsig = NSIG;
+    const int step = STEP, nsig = SIGNAL_STEP;
     float *speech = speech_.data(), *out = out_.data();
     if (use_mic_) {
         if (mic_ring_.size() < (size_t)step) return false;

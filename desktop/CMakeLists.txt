@@ -94,6 +94,7 @@ if(MSVC)
     target_link_options(escher_desktop PRIVATE /ENTRY:mainCRTStartup /MANIFEST:NO)   # the manifest is in escher.rc
 endif()
 if(WIN32)
+    target_compile_definitions(escher_desktop PRIVATE NOMINMAX)   # windows.h: no min and max macros, they break std::min
     target_link_libraries(escher_desktop PRIVATE comdlg32)
 endif()
 if(NOT MSVC)

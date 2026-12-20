@@ -52,7 +52,7 @@ namespace platform { class Thread; }
 class Engine {
 public:
     static constexpr int STEP = 960;      // speech samples worked on at a time, 60 ms
-    static constexpr int NSIG = STEP * 3 / 2;
+    static constexpr int SIGNAL_STEP = STEP * 3 / 2;   // signal samples in the same time
     static constexpr int SPAN = 512;      // points in the spectrum, 24 kHz wide
     static constexpr int ROWS = 100;      // of the waterfall, 12 s
 
