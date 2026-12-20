@@ -200,7 +200,6 @@ This makes, in `build\packages\`:
 |---|---|
 | `escher-0.1.3-win64.exe` | the installer |
 | `escher-0.1.3-win64.zip` | the portable app: unpack anywhere and run `bin\escher-desktop.exe` |
-| `*.sha256` | the checksum of each |
 
 The installer shows the licence, then lets you choose what to install:
 
