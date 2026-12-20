@@ -1,4 +1,4 @@
-# Escher
+# Escher v1.0
 
 by Pieter Ibelings (N4IP) and Claude
 
@@ -117,7 +117,7 @@ ordinary FM, with sliders for signal strength, tuning and fading.
 
 ## Weights and compatibility
 
-**Current: Escher 1, weights 1.0**
+**Current: Escher v1.0** (signal Escher 1, weights 1.0)
 
 | Signal | Weights | Date | File | Works with |
 |---|---|---|---|---|
