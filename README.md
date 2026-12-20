@@ -158,6 +158,19 @@ breaks compatibility gets a new signal number.
 The training code is not included. Nothing here needs it: the C library and the weights
 are all it takes to send and receive.
 
+## RADE for FM radios
+
+[**RADE over Baseband FM**](https://freedv.org/rade-bbfm/) (BBFM), by David Rowe and Tibor Bece, is an earlier
+neural voice mode for FM radios. Like Escher it sends values without fixed levels instead
+of bits. It works through the modulator and demodulator of existing FM radios, and has
+been shown on two commercial UHF radios; its authors report intelligible speech down to
+-127 dBm.
+
+Escher can also receive from an FM radio's loudspeaker, but reaches furthest from I/Q,
+where it does not need the FM demodulator, which fails on weak signals. The two have not
+been compared side by side.
+More in [their paper](https://arxiv.org/abs/2509.17286).
+
 ## Mondrian, its sister for HF
 
 Escher is based on [Mondrian](https://github.com/ibelinp/mondrian-vocoder) and uses the same kind of speech networks. Mondrian
@@ -170,7 +183,7 @@ carrier of constant strength, which is what FM transmitters need.
 Escher shares its speech networks with [Mondrian](https://github.com/ibelinp/mondrian-vocoder), a neural voice mode for HF, and
 builds on the idea of FreeDV RADE by David Rowe and Jean-Marc Valin. D. Rowe and
 T. Bece have described a version of RADE for FM land mobile radio
-(arXiv:2509.17286).
+([arXiv:2509.17286](https://arxiv.org/abs/2509.17286)).
 
 The decoder builds voiced speech from harmonics and noise (R. McAulay and T.
 Quatieri, 1986; X. Serra and J. Smith, 1990; DDSP, J. Engel et al., 2020), and
