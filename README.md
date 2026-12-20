@@ -112,7 +112,7 @@ build/escher rx weights/escher.bin iq.f32 speech.f32
 build/escher rxaudio weights/escher.bin audio.f32 speech.f32
 ```
 
-One core of an Apple M5 Max receives at about 11 times real time and transmits
+One core of an Apple M5 Max receives at about 10 times real time and transmits
 at about 60 times, with 72 MB of memory.
 
 **Mac app:** `app/build.sh weights/escher.bin` builds `build/Escher.app`.

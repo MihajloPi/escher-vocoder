@@ -12,8 +12,9 @@
 #endif
 #define PART (STEP / 4.0)     /* the loops were tuned for steps of 4 frames */
 #ifndef PASSES
-#define PASSES 9              /* over a window that was nearly solved before */
+#define PASSES 4              /* over a window that was nearly solved before */
 #endif
+#define JOINT 5               /* steps at most, for all values of a window together */
 #define LEN ((WIN + 1) * H)
 #define LO H                  /* samples LO..HI of a window are used */
 #define HI (WIN * H)
@@ -625,6 +626,43 @@ static void solve_audio(escher_t *m, const float *h2, float v[WIN][NB], float he
     r->cn0 = 10 * log10f((float)(sw / (HI - LO)) * FS + 1e-9f);
 }
 
+/* One step for the values of a window of I/Q, by least squares, from what is
+ * left (r->r). All values together, with conjugate gradients: in a fade the
+ * signal's strength changes within a frame, and then every value leaks into
+ * its neighbours. Each on its own, they would not settle on a strong signal. */
+static void improve(escher_t *m, float s2, float mu) {
+    rx_t *r = m->rx;
+    static float g[WIN][NB], d[WIN][NB], q[WIN][NB], s[WIN][NB], D[WIN][NB], dx[WIN][NB], p[LEN];
+    double rs = 0;
+    memset(dx, 0, sizeof dx);
+    back(m, r->r, r->fre, g);
+    for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) {
+        D[t][k] = r->fre[k] ? 1 / (1 / r->prior[k] + r->snr[t][k]) : 0;
+        g[t][k] = r->fre[k] ? g[t][k] - r->x[t][k] / r->prior[k] : 0;
+        d[t][k] = s[t][k] = D[t][k] * g[t][k]; rs += (double)g[t][k] * s[t][k];
+    }
+    const double enough = 0.03 * rs;
+    for (int i = 0; i < JOINT && rs > enough; i++) {
+        model(m, d, p);
+        for (int j = 0; j < LEN; j++) {
+            cpx c = r->g[j];
+            p[j] = j < LO || j >= HI || r->bad[j] ? 0 : p[j] * (c.re * c.re + c.im * c.im) * 2 / s2;
+        }
+        back(m, p, r->fre, q);
+        double dq = 1e-30, old = rs + 1e-30;
+        for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) { q[t][k] += d[t][k] / r->prior[k]; dq += (double)d[t][k] * q[t][k]; }
+        float al = (float)(rs / dq);
+        rs = 0;
+        for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) {
+            dx[t][k] += al * d[t][k]; g[t][k] -= al * q[t][k];
+            s[t][k] = D[t][k] * g[t][k]; rs += (double)g[t][k] * s[t][k];
+        }
+        float be = (float)(rs / old);
+        for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) d[t][k] = s[t][k] + be * d[t][k];
+    }
+    for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) r->x[t][k] += mu * dx[t][k];
+}
+
 /* Solves one window. Returns 2: frames received (in x and snr), 1: the signal
  * is there but too weak, frames skipped, 0: nothing, start again. */
 static int track(escher_t *m) {
@@ -715,16 +753,14 @@ again:
             wf[i / H] += (g.re * g.re + g.im * g.im) * 2 / s2;
             r->r[i] = (g.re * e.im - g.im * e.re) * 2 / s2;
         }
-        rfft(&r->rlen, r->r, r->sp);
-        for (int k = 0; k <= LEN / 2; k++) { cpx c = {r->Hf[k].re, -r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
-        analyse(m, r->sp, it == iters - 1 ? r->both : r->fre, v);
-        float mu = it < iters - 3 ? 0.6f : 1.0f;
+        if (it == iters - 1) {                               /* what is left for the pilots, further down */
+            rfft(&r->rlen, r->r, r->sp);
+            for (int k = 0; k <= LEN / 2; k++) { cpx c = {r->Hf[k].re, -r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
+            analyse(m, r->sp, r->both, v);
+        }
         for (int t = 0; t < WIN; t++)
-            for (int k = 0; k < NB; k++) {
-                float sn = gain * gain * (wf[t] + wf[t + 1]) / (2 * H) * h2[k];
-                r->snr[t][k] = sn;
-                if (r->fre[k]) r->x[t][k] += mu * (gain * v[t][k] - r->x[t][k] / r->prior[k]) / (1 / r->prior[k] + sn);
-            }
+            for (int k = 0; k < NB; k++) r->snr[t][k] = gain * gain * (wf[t] + wf[t + 1]) / (2 * H) * h2[k];
+        improve(m, s2, it < iters - 3 ? 0.6f : 1.0f);
     }
     int n0 = r->solved ? WIN - 1 - STEP : 1, n1 = WIN - 1;   /* frames that are new here */
     double slope = 0;
