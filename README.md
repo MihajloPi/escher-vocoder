@@ -99,9 +99,6 @@ Compile `c/escher.c` with `-O3 -ffast-math` and link the maths library. See
 [docs/using_escher.md](docs/using_escher.md) for buffers, threads, sample rates
 and how to drive an FM transmitter.
 
-This is version 0.1. Both ends need the same weights file, and a later version may
-change the signal or the weights so that it no longer works with this one.
-
 On files, from the command line:
 
 ```
@@ -117,6 +114,31 @@ at about 60 times, with 72 MB of memory.
 **Mac app:** `app/build.sh weights/escher.bin` builds `build/Escher.app`.
 It sends your voice or a recording through a simulated radio link, next to
 ordinary FM, with sliders for signal strength, tuning and fading.
+
+## Weights and compatibility
+
+**Current: Escher 1, weights 1.0**
+
+| Signal | Weights | Date | File | Works with |
+|---|---|---|---|---|
+| Escher 1 | 1.0 | 19 December 2026 | [`weights/escher.bin`](weights/escher.bin) | every station using Escher 1 |
+
+Stations can talk to each other when the signal number is the same:
+
+- **The weights number after the point** changes when the receiving side gets
+  better and the signal stays the same. Old and new still work together.
+- **The signal number** changes when old and new no longer understand each other.
+- The version of the app or the library says nothing about this.
+
+Programs should show the signal number to the user. The weights file does not hold
+these numbers; its SHA-256 tells which one it is:
+
+```
+22f1fe8cf3c6b863cb18235bbdb233d34abbe9fc511cccb31574963e088a02d7  weights 1.0
+```
+
+Escher is still young: the signal and the weights may change, and any change that
+breaks compatibility gets a new signal number.
 
 ## What is here
 
