@@ -114,6 +114,8 @@ speech into 44 numbers every 30 ms, those numbers steer the phase of the
 transmitter, and a neural decoder turns what is received back into speech. Weak
 signals make the voice rougher little by little instead of cutting it off.
 
+![Block diagram: the encoder and decoder are neural networks; modulation, search, tracking and the noise blanker are fixed signal processing](docs/blocks.png)
+
 ## Use it
 
 ```c
