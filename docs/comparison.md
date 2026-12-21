@@ -80,13 +80,33 @@ Escher from I/Q keeps its quality best; at 52 dB-Hz the systems are close. The d
 Escher at a drift of 400 Hz/s comes from the test: its drift reverses abruptly every few
 seconds, and the receiver then looks for the signal again.
 
+### Impulse noise
+
+Ignition (50 pulses per second, 30 dB above the noise) and power line noise (20 dB
+above it) at 46 and 52 dB-Hz, from Fig. 3, PESQ:
+
+| | none | ignition | power line |
+|---|---|---|---|
+| Escher from I/Q, 46 dB-Hz | 2.52 | 2.52 | 2.48 |
+| RADE BBFM from I/Q, 46 dB-Hz | 2.65 | 2.32 | 2.01 |
+| Escher through an FM discriminator, 46 dB-Hz | 2.48 | 2.48 | 2.14 |
+| RADE BBFM through an FM discriminator, 46 dB-Hz | 2.55 | 2.24 | 1.82 |
+| Escher from I/Q, 52 dB-Hz | 2.48 | 2.51 | 2.53 |
+| RADE BBFM from I/Q, 52 dB-Hz | 2.68 | 2.47 | 2.26 |
+
+Escher's receiver has a noise blanker: from I/Q it finds the bursts, bridges them and
+leaves them out of its solution, and loses almost nothing. Through an FM discriminator the
+bursts are already smeared before Escher sees them, and it loses some quality there too.
+RADE BBFM, as run here, has none. Noise that gets into the audio, such as alternator whine in a
+car, was not tested.
+
 ## Size and processing
 
 | | Escher | RADE BBFM |
 |---|---|---|
 | Weights | about 15 million (17 MB file, 8 bit) | about 2.7 million: encoder 0.94, decoder 0.90, FARGAN vocoder 0.82 |
 | Transmit, one core of an Apple M5 Max | 41 times real time | about 500 times real time |
-| Receive, same core | 9 times real time | about 200 times real time, without its modem |
+| Receive, same core | 11 times real time | about 200 times real time, without its modem |
 
 Escher is about 5 times larger and needs about 20 times more processing to receive.
 Both are far from the limits of a current phone or computer: receiving Escher takes about
