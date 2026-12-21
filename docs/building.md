@@ -198,8 +198,8 @@ This makes, in `build\packages\`:
 
 | File | |
 |---|---|
-| `escher-0.1.3-win64.exe` | the installer |
-| `escher-0.1.3-win64.zip` | the portable app: unpack anywhere and run `bin\escher-desktop.exe` |
+| `escher-0.1.5-win64.exe` | the installer |
+| `escher-0.1.5-win64.zip` | the portable app: unpack anywhere and run `bin\escher-desktop.exe` |
 
 The installer shows the licence, then lets you choose what to install:
 
@@ -229,8 +229,8 @@ On the other systems the same commands make, in `build/packages/`:
 
 | System | File | |
 |---|---|---|
-| macOS | `escher-0.1.3-Darwin.zip` | `EscherDesktop.app` and the command-line tool, for the kind of Mac that built it (Apple silicon or Intel) |
-| Linux | `escher-0.1.3-Linux.tar.gz` | the app, the command-line tool and the files for programmers |
+| macOS | `escher-0.1.5-Darwin.zip` | `EscherDesktop.app` and the command-line tool, for the kind of Mac that built it (Apple silicon or Intel) |
+| Linux | `escher-0.1.5-Linux.tar.gz` | the app, the command-line tool and the files for programmers |
 
 ## Building offline
 

@@ -107,13 +107,15 @@ Ship `weights/escher.bin` (16.9 MB) with your program and give its path to
    only scratch within a call.
 3. **Not on the real-time audio thread.** The receiver works in lumps: every 60 ms
    of signal it solves a window, which took up to 30 ms on an Apple M5 Max and
-   87 ms on a 2018 desktop CPU (on average much less). Run it on a thread of its own
+   80 ms on a 2018 desktop CPU (on average much less). Run it on a thread of its own
    and keep speech queued ahead of the loudspeaker (see [Real time](#real-time)).
 4. **Resets.** Call `escher_tx_reset` before each transmission and
    `escher_rx_reset` after transmitting or after changing frequency, so that old
    signal is not mixed with new.
-5. **Same weights at both ends**, and the same version of the code. Version 0.1
-   makes no promise to work with later versions.
+5. **The same signal at both ends.** Stations understand each other when their
+   weights have the same signal number (Escher 1 now); the code's own version
+   does not matter. See
+   [Weights and compatibility](../README.md#weights-and-compatibility).
 
 ## API reference
 
@@ -420,8 +422,8 @@ audio input callback ──► ring buffer ──► worker thread ──► rin
   `THREAD_PRIORITY_ABOVE_NORMAL`, macOS `QOS_CLASS_USER_INTERACTIVE`).
 
 **Speed.** One core, receiving / transmitting: Apple M5 Max 11 / 60 times real time;
-AMD Ryzen 5 2600 (2018) 3.4 / 11 times. The receiver's slowest single step was 30 ms and
-87 ms on these.
+AMD Ryzen 5 2600 (2018) 4.5 / 11 times. The receiver's slowest single step was 30 ms and
+80 ms on these.
 
 ## Tests and measurements
 

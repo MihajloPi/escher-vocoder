@@ -146,7 +146,9 @@ once it has one.
 ### Noise blanker
 
 Ignition and power line noise come as short bursts far above the noise. Before
-anything else, every stretch of signal goes through a blanker in two passes:
+anything else, the incoming signal goes through a blanker in two passes. Each sample
+is cleaned once, as it arrives, looking at 20 ms on either side of it; the search and
+every window then work on the cleaned stream:
 
 1. sample magnitudes against a running median plus 5 times the (scaled) median
    deviation, in 2 ms blocks with a neighbourhood of 10 ms;
@@ -192,7 +194,7 @@ so most of the work is refining what is already nearly known.
 1. **Prepare.** The window's samples are taken at the estimated frame timing and
    sample clock (band-limited interpolation), tuned by the estimated frequency
    and drift, blanked samples marked.
-2. **Solve, 9 passes (14 for a new lock).** Each pass:
+2. **Solve, 4 passes (14 for a new lock).** Each pass:
    - builds the phase that the current estimate of the values would make, through
      the estimated audio path of the transmitter (below);
    - takes that phase away from the received signal: what is left is the carrier
@@ -202,10 +204,16 @@ so most of the work is refining what is already nearly known.
      of what a carrier can do in 450 ms, from steady (rank 6) to fast fading
      (rank 450), and the one that best explains what was received is used. They
      are part of the weights file;
-   - measures what phase error is left, projects it onto the slots and improves the
-     voice and data values, weighing each against its prior (a regularised
-     Gauss-Newton step). Each value's **SNR** follows from the strength of the
-     carrier at that moment and the gain of the audio path at that slot's frequency.
+   - measures what phase error is left and improves all the voice and data values
+     of the window together, each weighed against its prior: a regularised least
+     squares step, solved by up to 5 steps of conjugate gradients. Solving them
+     together matters in a fade, where the signal's strength changes within a frame
+     and every value leaks into its neighbours; one at a time, they would not
+     settle on a strong fading signal. The inner steps work at a third of the
+     sample rate, as the phase reaches little above 2 kHz and the carrier changes
+     slowly, while the error they aim at is still taken at the full rate. Each
+     value's **SNR** follows from the strength of the carrier at that moment and
+     the gain of the audio path at that slot's frequency.
 3. **Measure.** From the solved carrier: C/N0 (corrected for the 700 Hz of noise
    the fit takes for signal; nothing under 20 dB-Hz is shown), and the frequency
    error, from how far the carrier turns in 40 ms (precise) and in 5 ms (to know

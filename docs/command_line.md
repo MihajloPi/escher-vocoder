@@ -50,7 +50,7 @@ every new callsign, then the speed:
 ```
 0.66 s: locked, C/N0 45.2 dB-Hz, -0 Hz, values 16.0 dB,
 1.74 s: locked, C/N0 45.1 dB-Hz, -0 Hz, values 15.8 dB, W1AW FN31
-3.4x real time, longest step 87 ms
+4.5x real time, longest step 80 ms
 ```
 
 The time is how far into the file; `values` is how clean the received voice

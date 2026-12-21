@@ -37,7 +37,7 @@ and receive loops, is in [using_escher.md](using_escher.md).
 | Weights | `weights/escher.bin`, 16.9 MB, loaded by `escher_open` at run time |
 | Memory | about 72 MB per open handle (`escher_t`) |
 | Start-up | `escher_open` takes about 0.1 s |
-| Speed | receiving 3.4× faster than real time and transmitting 11× on a 2018 desktop CPU, one core |
+| Speed | receiving 4.5× faster than real time and transmitting 11× on a 2018 desktop CPU, one core |
 | Machines | any with little-endian floats (x86, x86-64, ARM, ARM64), as the weights are read as they are stored. Windows, macOS and Linux are built and tested by the CI |
 | Licence | MIT, the weights included ([LICENSE](../LICENSE)) |
 
@@ -576,25 +576,36 @@ path first.
 
 ## Versions
 
-The version is in `CMakeLists.txt` (`project(escher VERSION 0.1.3)`), in
-`find_package`'s version check, and in `pkg-config --modversion escher`. Version 0.1
-promises nothing to later versions: the signal, the API and the weights file may all
-change, and a 0.1 receiver may not hear a later transmitter. So:
+Two kinds of number, which say different things:
+
+- **Who can talk to whom: the signal and the weights.** This is Escher v1.0: signal
+  Escher 1, weights 1.0. Stations with the same signal number understand each other;
+  a new weights number after the point improves the receiver without breaking that.
+  The weights file holds no number: its SHA-256 says which it is (see
+  [Weights and compatibility](../README.md#weights-and-compatibility)). Show the
+  signal number to your users.
+- **The library's own version,** for your build: `project(escher VERSION 0.1.5)` in
+  `CMakeLists.txt`, `find_package`'s version check, and `pkg-config --modversion
+  escher`. While it is 0.x the API may change between minor versions, so
+  `find_package(escher 0.1)` accepts any 0.1.x and nothing else. It says nothing
+  about the signal.
+
+So:
 
 - pin a commit (FetchContent `GIT_TAG`, or the submodule's commit);
 - keep the weights from the same commit as the code (`escher_open` refuses a weights
   file of another format version, but not one trained differently);
-- on the air, use the same version at both ends.
+- on the air, both ends need the same signal number.
 
 ## Troubleshooting
 
 | Problem | Cause, and what to do |
 |---|---|
-| `escher_open` returns NULL | wrong path (relative paths are from the working folder, not the program's), not `escher.bin`, a file from another version, or cut short (a git checkout without the weights: check its size, 16,923,472 bytes) |
+| `escher_open` returns NULL | wrong path (relative paths are from the working folder, not the program's), not `escher.bin`, a file from another version, or cut short (a git checkout without the weights: check its size, 16,923,472 bytes, or its SHA-256 against the README) |
 | Link errors about `sqrt`, `exp`, `log` | the maths library: add `-lm` (CMake's `escher::escher` does it) |
 | `cl : Command line error D8016: '/RTC1' and '/O2' command-line options are incompatible` | you compile `escher.c` yourself in a Debug configuration: set its Basic Runtime Checks to Default ([above](#in-a-visual-studio-project)) |
 | The receiver does not keep up with real time | `escher.c` was compiled without optimisation; or it runs on the audio thread ([Real time](using_escher.md#real-time)) |
-| `find_package` does not find `escher` | `-DCMAKE_PREFIX_PATH=` the folder you installed to; or the version you asked for is not 0.1 |
+| `find_package` does not find `escher` | `-DCMAKE_PREFIX_PATH=` the folder you installed to; or the version you asked for is not 0.1.x |
 | `Could not find ... escher.pc` | `PKG_CONFIG_PATH=` the installed `lib/pkgconfig` |
 | Python: `OSError` or `FileNotFoundError` loading the library | give `CDLL` the full path. On Windows a DLL built with MinGW needs its runtime DLLs too: put them next to it, or `os.add_dll_directory()` their folder (Python does not look in `PATH` for these) |
 | `escher_tx_set_id` returns −1 | the callsign or grid cannot be packed ([what fits](how_it_works.md#callsign-and-grid)) |

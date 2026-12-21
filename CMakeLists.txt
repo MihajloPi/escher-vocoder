@@ -21,7 +21,7 @@ cmake_minimum_required(VERSION 3.20)
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
-project(escher VERSION 0.1.3 LANGUAGES C)
+project(escher VERSION 0.1.5 LANGUAGES C)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(ESCHER_TOP ON)
@@ -135,7 +135,8 @@ if(ESCHER_INSTALL)
     configure_package_config_file(cmake/escherConfig.cmake.in
         ${PROJECT_BINARY_DIR}/escherConfig.cmake INSTALL_DESTINATION ${ESCHER_CMAKE_DIR}
         PATH_VARS CMAKE_INSTALL_DATADIR)
-    # 0.1 promises nothing to later versions: only 0.1.x is compatible.
+    # The API may change between 0.x minor versions: only 0.1.x is compatible.
+    # (Who can talk to whom is the signal number of the weights, not this.)
     write_basic_package_version_file(${PROJECT_BINARY_DIR}/escherConfigVersion.cmake
         COMPATIBILITY SameMinorVersion)
     install(FILES ${PROJECT_BINARY_DIR}/escherConfig.cmake ${PROJECT_BINARY_DIR}/escherConfigVersion.cmake
