@@ -12,8 +12,9 @@
 #endif
 #define PART (STEP / 4.0)     /* the loops were tuned for steps of 4 frames */
 #ifndef PASSES
-#define PASSES 9              /* over a window that was nearly solved before */
+#define PASSES 4              /* over a window that was nearly solved before */
 #endif
+#define JOINT 5               /* steps at most, for all values of a window together */
 #define LEN ((WIN + 1) * H)
 #define LO H                  /* samples LO..HI of a window are used */
 #define HI (WIN * H)
@@ -67,8 +68,9 @@ typedef struct receiver {
     float hann480[480], hann1920[1920], prior[NB], q;
     uint8_t fre[NB], pilot[NB], both[NB];  /* to be solved for; pilot; either */
     /* stream */
-    cpx *buf;
-    long base, have, cap;
+    cpx *buf, *cln;           /* as received; with bursts of noise bridged */
+    uint8_t *mk;              /* samples of a burst */
+    long base, have, cap, done, upto;  /* cln is final before done, provisional up to upto */
     long next_search, tried;
     int locked;
     float now, usual;         /* how well the pilots fit in the last step, and normally */
@@ -234,6 +236,29 @@ static float blanker(rx_t *r, cpx *y, int n, uint8_t *bad) {
     return (float)cnt / (float)n;
 }
 
+/* The blanker on the stream: each sample is looked at once, with CTX samples of
+ * surroundings on either side, not again for every window it is part of. */
+#define CTX 480
+static void clean_to(rx_t *r, long s1) {
+    if (s1 > r->have) s1 = r->have;
+    if (s1 <= r->done || r->upto == r->have) return;
+    long a = r->done - CTX < 0 ? 0 : r->done - CTX, b = r->have;
+    if (b - a > RXMAX) a = b - RXMAX;
+    if (a > r->done) {                                   /* too far behind: what is skipped stays as it was */
+        memcpy(r->cln + r->done, r->buf + r->done, sizeof(cpx) * (size_t)(a - r->done));
+        memset(r->mk + r->done, 0, (size_t)(a - r->done));
+        r->done = a;
+    }
+    cpx *y = r->e;
+    int n = (int)(b - a);
+    memcpy(y, r->buf + a, sizeof(cpx) * (size_t)n);
+    blanker(r, y, n, r->bad);
+    memcpy(r->cln + r->done, y + (r->done - a), sizeof(cpx) * (size_t)(b - r->done));
+    memcpy(r->mk + r->done, r->bad + (r->done - a), (size_t)(b - r->done));
+    if (b - CTX > r->done) r->done = b - CTX;
+    r->upto = b;
+}
+
 /* The phase that frames of values make, as a spectrum, and the way back. The
  * values reach little above 2 kHz, so a third of the sampling rate is enough. */
 enum { LEN3 = LEN / 3, H3 = H / 3 };
@@ -366,9 +391,14 @@ static int look(rx_t *r, long end, hit_t *h, long *at) {
         long n = (SEARCH[s] + 1) * H, a = end - n;
         if (a < r->base) break;
         cpx *y = r->e;                                       /* scratch, RXMAX long */
-        memcpy(y, r->buf + (a - r->base), sizeof(cpx) * (size_t)n);
-        if (r->audio) *h = acquire_audio(&r->au, &r->rper, y, (int)n);
-        else { blanker(r, y, (int)n, r->bad); *h = acquire(r, y, (int)n); }
+        if (r->audio) {
+            memcpy(y, r->buf + (a - r->base), sizeof(cpx) * (size_t)n);
+            *h = acquire_audio(&r->au, &r->rper, y, (int)n);
+        } else {
+            clean_to(r, end - r->base);
+            memcpy(y, r->cln + (a - r->base), sizeof(cpx) * (size_t)n);
+            *h = acquire(r, y, (int)n);
+        }
         if (h->score >= THRESHOLD) { h->start += (double)a; *at = a; return 1; }
     }
     return 0;
@@ -411,8 +441,9 @@ static void window(rx_t *r, float *s2) {
         return;
     }
     uint8_t *bb = r->bad + LEN;                              /* marks on the stream, before resampling */
-    memcpy(r->e, r->buf + s0, sizeof(cpx) * (size_t)n);
-    blanker(r, r->e, n, bb);
+    clean_to(r, s1);
+    memcpy(r->e, r->cln + s0, sizeof(cpx) * (size_t)n);
+    memcpy(bb, r->mk + s0, (size_t)n);
     memset(r->z, 0, sizeof(cpx) * LEN); memset(r->bad, 0, LEN);
     interpolate(r->e, n, a - (double)s0, step, HI - LO, r->z + LO);
     int cnt = 0;
@@ -625,6 +656,57 @@ static void solve_audio(escher_t *m, const float *h2, float v[WIN][NB], float he
     r->cn0 = 10 * log10f((float)(sw / (HI - LO)) * FS + 1e-9f);
 }
 
+/* One step for the values of a window of I/Q, by least squares, from what is
+ * left (r->r). All values together, with conjugate gradients: in a fade the
+ * signal's strength changes within a frame, and then every value leaks into
+ * its neighbours. Each on its own, they would not settle on a strong signal. */
+static void improve(escher_t *m, float s2, float mu) {
+    rx_t *r = m->rx;
+    static float g[WIN][NB], d[WIN][NB], q[WIN][NB], s[WIN][NB], D[WIN][NB], dx[WIN][NB], w3[LEN3], p3[LEN3];
+    const float gain = (float)sqrt((double)H / NB);
+    double rs = 0;
+    memset(dx, 0, sizeof dx);
+    /* The steps below need the weights only roughly: the phase reaches little
+     * above 2 kHz and the carrier changes slowly, so they work at a third of the
+     * rate. What they aim at, the residual, is still exact at the full rate. */
+    for (int j = 0; j < LEN3; j++) {
+        float a = 0;
+        for (int i = 3 * j - 1; i <= 3 * j + 1; i++) {
+            if (i < LO || i >= HI || r->bad[i]) continue;
+            cpx c = r->g[i];
+            a += (c.re * c.re + c.im * c.im) * 2 / s2;
+        }
+        w3[j] = a / 3;
+    }
+    back(m, r->r, r->fre, g);
+    for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) {
+        D[t][k] = r->fre[k] ? 1 / (1 / r->prior[k] + r->snr[t][k]) : 0;
+        g[t][k] = r->fre[k] ? g[t][k] - r->x[t][k] / r->prior[k] : 0;
+        d[t][k] = s[t][k] = D[t][k] * g[t][k]; rs += (double)g[t][k] * s[t][k];
+    }
+    const double enough = 0.03 * rs;
+    for (int i = 0; i < JOINT && rs > enough; i++) {
+        synth(m, d, r->sp);
+        for (int k = 0; k <= LEN3 / 2; k++) { cpx v = cmul(r->sp[k], r->Hf[k]); r->sp[k].re = gain * v.re; r->sp[k].im = gain * v.im; }
+        irfft(&r->rlow, r->sp, p3);                         /* the phase at every third sample, times 3 */
+        for (int j = 0; j < LEN3; j++) p3[j] *= w3[j];
+        rfft(&r->rlow, p3, r->sp);
+        for (int k = 0; k <= LEN3 / 2; k++) { cpx c = {gain * r->Hf[k].re, -gain * r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
+        analyse(m, r->sp, r->fre, q);
+        double dq = 1e-30, old = rs + 1e-30;
+        for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) { q[t][k] += d[t][k] / r->prior[k]; dq += (double)d[t][k] * q[t][k]; }
+        float al = (float)(rs / dq);
+        rs = 0;
+        for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) {
+            dx[t][k] += al * d[t][k]; g[t][k] -= al * q[t][k];
+            s[t][k] = D[t][k] * g[t][k]; rs += (double)g[t][k] * s[t][k];
+        }
+        float be = (float)(rs / old);
+        for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) d[t][k] = s[t][k] + be * d[t][k];
+    }
+    for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) r->x[t][k] += mu * dx[t][k];
+}
+
 /* Solves one window. Returns 2: frames received (in x and snr), 1: the signal
  * is there but too weak, frames skipped, 0: nothing, start again. */
 static int track(escher_t *m) {
@@ -715,16 +797,14 @@ again:
             wf[i / H] += (g.re * g.re + g.im * g.im) * 2 / s2;
             r->r[i] = (g.re * e.im - g.im * e.re) * 2 / s2;
         }
-        rfft(&r->rlen, r->r, r->sp);
-        for (int k = 0; k <= LEN / 2; k++) { cpx c = {r->Hf[k].re, -r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
-        analyse(m, r->sp, it == iters - 1 ? r->both : r->fre, v);
-        float mu = it < iters - 3 ? 0.6f : 1.0f;
+        if (it == iters - 1) {                               /* what is left for the pilots, further down */
+            rfft(&r->rlen, r->r, r->sp);
+            for (int k = 0; k <= LEN / 2; k++) { cpx c = {r->Hf[k].re, -r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
+            analyse(m, r->sp, r->both, v);
+        }
         for (int t = 0; t < WIN; t++)
-            for (int k = 0; k < NB; k++) {
-                float sn = gain * gain * (wf[t] + wf[t + 1]) / (2 * H) * h2[k];
-                r->snr[t][k] = sn;
-                if (r->fre[k]) r->x[t][k] += mu * (gain * v[t][k] - r->x[t][k] / r->prior[k]) / (1 / r->prior[k] + sn);
-            }
+            for (int k = 0; k < NB; k++) r->snr[t][k] = gain * gain * (wf[t] + wf[t + 1]) / (2 * H) * h2[k];
+        improve(m, s2, it < iters - 3 ? 0.6f : 1.0f);
     }
     int n0 = r->solved ? WIN - 1 - STEP : 1, n1 = WIN - 1;   /* frames that are new here */
     double slope = 0;
@@ -912,7 +992,7 @@ static void rx_close(escher_t *m) {
     for (int i = 0; i < NSHAPE; i++) free(r->shape[i]);
     free(r->pwave); free(r->w1); free(r->w2); free(r->w3); free(r->w4);
     free(r->z); free(r->e); free(r->g); free(r->sp); free(r->sent); free(r->Hf);
-    free(r->ph); free(r->r); free(r->tmp); free(r->pow); free(r->bad); free(r->buf); free(r);
+    free(r->ph); free(r->r); free(r->tmp); free(r->pow); free(r->bad); free(r->buf); free(r->cln); free(r->mk); free(r);
 }
 
 /* The lock is kept for most of a second after the signal goes, as it may only
@@ -954,7 +1034,7 @@ static void gate(rx_t *r, int got, float snr, float *out, int n) {
 
 void escher_rx_reset(escher_t *m) {
     rx_t *r = m->rx;
-    r->base = r->have = 0; r->locked = 0; r->tried = 0; r->ended = -(SEARCH[1] + WIN) * H;
+    r->base = r->have = r->done = r->upto = 0; r->locked = 0; r->tried = 0; r->ended = -(SEARCH[1] + WIN) * H;
     r->next_search = (SEARCH[0] + 1) * H;
     r->call[0] = r->grid[0] = 0;
     id_reset(&r->id);
@@ -966,7 +1046,10 @@ static int receive(escher_t *m, const float *in, int n, float *out, int audio) {
     rx_t *r = m->rx;
     int nout = 0, room = ESCHER_RX_MAX_OUT(n) - STEP * ESCHER_SPEECH_FRAME;
     if (r->audio != audio) { r->audio = audio; escher_rx_reset(m); }
-    if (r->have + n > r->cap) { r->cap = r->have + n + 4 * RXMAX; r->buf = realloc(r->buf, sizeof(cpx) * (size_t)r->cap); }
+    if (r->have + n > r->cap) {
+        r->cap = r->have + n + 4 * RXMAX;
+        r->buf = realloc(r->buf, sizeof(cpx) * (size_t)r->cap); r->cln = realloc(r->cln, sizeof(cpx) * (size_t)r->cap); r->mk = realloc(r->mk, (size_t)r->cap);
+    }
     if (audio) r->have += audio_front(&r->au, in, n, r->buf + r->have);
     else { memcpy(r->buf + r->have, in, sizeof(cpx) * (size_t)n); r->have += n; }
     long now = r->base + r->have;
@@ -1031,7 +1114,9 @@ static int receive(escher_t *m, const float *in, int n, float *out, int audio) {
     if (keep > r->base) {
         long d = keep - r->base;
         memmove(r->buf, r->buf + d, sizeof(cpx) * (size_t)(r->have - d));
+        memmove(r->cln, r->cln + d, sizeof(cpx) * (size_t)(r->have - d)); memmove(r->mk, r->mk + d, (size_t)(r->have - d));
         r->have -= d; r->base = keep;
+        r->done = r->done > d ? r->done - d : 0; r->upto = r->upto > d ? r->upto - d : 0;
     }
     return nout;
 }

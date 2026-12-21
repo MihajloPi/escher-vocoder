@@ -1,12 +1,16 @@
-# Escher
+# Escher v1.0
 
 by Pieter Ibelings (N4IP) and Claude
 
 **E**nvelope-**S**teady **C**ontinuous-p**H**ase **E**ncoded **R**adio.
 
 Neural digital voice for VHF and UHF radio. Speech goes out as a
-constant-envelope signal that an ordinary FM transmitter can send, and comes back
-as 16 kHz speech, at signal levels where ordinary FM is only noise.
+constant-envelope signal that an FM transmitter can send, and comes back as
+16 kHz speech, at signal levels where ordinary FM is only noise.
+It is made to sound like the person talking, without the robotic, buzzy sound
+common in digital vocoders.
+
+Escher is based on [**Mondrian**](https://github.com/ibelinp/mondrian-vocoder), its sister for HF and SSB radios.
 
 <img src="docs/icon.png" width="140" alt="Escher icon: an FM wave of constant height">
 
@@ -17,15 +21,19 @@ and a neural decoder turns whatever the receiver recovers, noise and all, back
 into speech. A weak signal therefore makes the voice rougher little by little
 instead of cutting it off, the way a digital mode with error correction does.
 
+![Block diagram: the encoder and decoder are neural networks; modulation, search, tracking and the noise blanker are fixed signal processing](docs/blocks.png)
+
 ## Contents
 
 - [Hear it](#hear-it)
 - [What it does](#what-it-does)
+- [Measured on the bench, against RADE BBFM and FM](#measured-on-the-bench-against-rade-bbfm-and-fm)
 - [The signal](#the-signal)
 - [Quick start](#quick-start)
 - [Documentation](#documentation)
-- [What is here](#what-is-here)
-- [Version and compatibility](#version-and-compatibility)
+- [Weights and compatibility](#weights-and-compatibility)
+- [What is here](#what-is-here) and [On the air](#on-the-air)
+- [RADE for FM radios](#rade-for-fm-radios) and [Mondrian, its sister for HF](#mondrian-its-sister-for-hf)
 - [Credits](#credits) and [License](#license)
 
 ## Hear it
@@ -88,6 +96,36 @@ On a receiver with a 5 dB noise figure, 37 dB-Hz is about 0.06 µV at 50 Ω and
 - **Ends cleanly.** The end of a transmission is marked in the signal, and the
   receiver goes quiet instead of turning noise into speech-like sounds.
 - **Plain C99, no dependencies,** one 17 MB weights file.
+
+## Measured on the bench, against RADE BBFM and FM
+
+![Speech quality of Escher, RADE BBFM and FM against signal strength](docs/compare/pesq.png)
+
+Escher, [RADE BBFM](https://freedv.org/rade-bbfm/) and ordinary FM with the same carrier
+power, from a Rohde & Schwarz SMCV100B through a 30 dB attenuator and cable into an Icom
+IC-R8600 (points, with 95 % confidence intervals), and simulated (lines). Steady signal and
+Rayleigh fading at 25 Hz; received from I/Q (SDR) and through an FM radio's discriminator.
+
+Signal needed for less than 20 % of words wrong (Whisper speech recogniser), measured by
+cable:
+
+| Receiver | System | Steady | Fading 25 Hz |
+|---|---|---|---|
+| SDR (I/Q) | **Escher** | **33.0 dB-Hz** (−134.8 dBm) | **37.2 dB-Hz** (−130.6 dBm) |
+| | RADE BBFM, its own sync | 40.7 (−127.1) | 44.1 (−123.7) |
+| | RADE BBFM, ideal sync | 38.2 (−129.6) | 40.8 (−127.0) |
+| FM radio | **Escher** | **41.4** (−126.4) | **43.6** (−124.2) |
+| | RADE BBFM, its own sync | 42.5 (−125.3) | 46.0 (−121.8) |
+| | FM, 5 kHz deviation | 48.8 (−119.0) | over 55 |
+
+dBm at the input of this receiver (noise figure 6.2 dB). "Ideal sync" is told the signal's
+timing and tuning, which no real receiver knows. On strong signals RADE BBFM scores higher
+PESQ, about 2.7 against 2.5, but PESQ is known to judge neural vocoders unreliably: in a
+first blind listening test at 55 dB-Hz, Escher was preferred in 13 of 20 pairs (one
+listener). Escher is the larger of the two: about 15 million weights against 2.7 million,
+and about 20 times the processing to receive, still only a tenth of one core of a recent
+Mac. Method, word errors, impairments, the listening test, processing and limits:
+[docs/comparison.md](docs/comparison.md).
 
 ## The signal
 
@@ -178,18 +216,47 @@ is [docs/using_escher.md](docs/using_escher.md).
 
 One core of an Apple M5 Max receives at about 11 times real time and transmits
 at about 60 times, with 72 MB of memory. One core of an AMD Ryzen 5 2600 (2018)
-receives at about 3.4 times real time and transmits at about 11 times.
+receives at about 4.5 times real time and transmits at about 11 times.
 
 ## Documentation
 
 | Guide | For |
 |---|---|
 | [docs/how_it_works.md](docs/how_it_works.md) | the vocoder, the signal, the receiver, the callsign channel, the weights file |
+| [docs/comparison.md](docs/comparison.md) | Escher, RADE BBFM and FM measured on the bench and in simulation |
 | [docs/library.md](docs/library.md) | programmers: getting the library into a project: CMake, pkg-config, Visual Studio, C++, Python |
 | [docs/using_escher.md](docs/using_escher.md) | programmers: the C API, real-time use, transmitters and receivers |
 | [docs/command_line.md](docs/command_line.md) | the `escher` tool: file formats, conversions, a full round trip |
 | [docs/desktop_app.md](docs/desktop_app.md) | the desktop app: every control, the panels, options, troubleshooting |
 | [docs/building.md](docs/building.md) | building on Windows, macOS and Linux; CMake options; the Python tools |
+
+## Weights and compatibility
+
+**Current: Escher v1.0** (signal Escher 1, weights 1.0)
+
+| Signal | Weights | Date | File | Works with |
+|---|---|---|---|---|
+| Escher 1 | 1.0 | 19 December 2026 | [`weights/escher.bin`](weights/escher.bin) | every station using Escher 1 |
+
+Stations can talk to each other when the signal number is the same:
+
+- **The weights number after the point** changes when the receiving side gets
+  better and the signal stays the same. Old and new still work together.
+- **The signal number** changes when old and new no longer understand each other.
+- The version of the app or the library says nothing about this.
+
+Programs should show the signal number to the user. The weights file does not hold
+these numbers; its SHA-256 tells which one it is:
+
+```
+22f1fe8cf3c6b863cb18235bbdb233d34abbe9fc511cccb31574963e088a02d7  weights 1.0
+```
+
+Escher is still young: the signal and the weights may change, and any change that
+breaks compatibility gets a new signal number.
+
+The library and the apps have version numbers of their own (this one is 0.1.5); they
+say nothing about who can talk to whom.
 
 ## What is here
 
@@ -209,22 +276,39 @@ receives at about 3.4 times real time and transmits at about 11 times.
 The training code is not included. Nothing here needs it: the C library and the
 weights are all it takes to send and receive.
 
-## Version and compatibility
-
-This is version 0.1. **Both ends need the same weights file**: the weights define
-the signal as much as the code does. A later version may change the signal or the
-weights so that it no longer works with this one.
+## On the air
 
 In many countries amateur transmissions may not hide their meaning. Escher is
 described in full here and in the source, but make sure that this is enough where
 you transmit before you go on the air.
 
+## RADE for FM radios
+
+[**RADE over Baseband FM**](https://freedv.org/rade-bbfm/) (BBFM), by David Rowe and Tibor Bece, is an earlier
+neural voice mode for FM radios. Like Escher it sends values without fixed levels instead
+of bits. It works through the modulator and demodulator of existing FM radios, and has
+been shown on two commercial UHF radios; its authors report intelligible speech down to
+-127 dBm.
+
+Escher can also receive from an FM radio's loudspeaker, but reaches furthest from I/Q,
+where it does not need the FM demodulator, which fails on weak signals. The two are
+compared [above](#measured-on-the-bench-against-rade-bbfm-and-fm) and in
+[docs/comparison.md](docs/comparison.md).
+More in [their paper](https://arxiv.org/abs/2509.17286).
+
+## Mondrian, its sister for HF
+
+Escher is based on [Mondrian](https://github.com/ibelinp/mondrian-vocoder) and uses the same kind of speech networks. Mondrian
+spreads the voice over 47 carriers in an SSB channel; Escher puts it in the phase of one
+carrier of constant strength, which is what FM transmitters need.
+[Hear Mondrian](https://ibelinp.github.io/mondrian-vocoder-demo/).
+
 ## Credits
 
-Escher shares its speech networks with Mondrian, a neural voice mode for HF, and
+Escher shares its speech networks with [Mondrian](https://github.com/ibelinp/mondrian-vocoder), a neural voice mode for HF, and
 builds on the idea of FreeDV RADE by David Rowe and Jean-Marc Valin. D. Rowe and
 T. Bece have described a version of RADE for FM land mobile radio
-(arXiv:2509.17286).
+([arXiv:2509.17286](https://arxiv.org/abs/2509.17286)).
 
 The decoder builds voiced speech from harmonics and noise (R. McAulay and T.
 Quatieri, 1986; X. Serra and J. Smith, 1990; DDSP, J. Engel et al., 2020), and
