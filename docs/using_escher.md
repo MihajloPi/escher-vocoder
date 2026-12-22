@@ -30,21 +30,21 @@ For what happens inside, see [how_it_works.md](how_it_works.md).
 | Receiver output | speech, 16,000 samples a second |
 | Frame | 30 ms = 480 speech samples = 720 signal samples |
 | Weights | `weights/escher.bin`, the same file at both ends |
-| Memory | about 72 MB per `escher_t` |
+| Memory | about 72 MB per `Escher` |
 
 ```c
-escher_t *e = escher_open("escher.bin");
+Escher *e = EscherOpen("escher.bin");
 
-escher_tx_reset(e);                                   /* before each transmission */
-escher_tx_set_id(e, "W1AW", "FN31");
-n = escher_tx(e, speech, count, deviation);           /* as often as you like */
-n = escher_tx_end(e, deviation);                      /* at the end: send this too */
+EscherTxReset(e);                                   /* before each transmission */
+EscherTxSetId(e, "W1AW", "FN31");
+n = EscherTx(e, speech, count, deviation);           /* as often as you like */
+n = EscherTxEnd(e, deviation);                      /* at the end: send this too */
 
-escher_rx_reset(e);                                   /* after transmitting or retuning */
-n = escher_rx(e, iq, pairs, speech_out);              /* as the I/Q comes */
-escher_rx_status(e, &status);                         /* lock, signal, callsign */
+EscherRxReset(e);                                   /* after transmitting or retuning */
+n = EscherRx(e, iq, pairs, speech_out);              /* as the I/Q comes */
+EscherRxStatus(e, &status);                         /* lock, signal, callsign */
 
-escher_close(e);
+EscherClose(e);
 ```
 
 ## Adding it to a program
@@ -90,27 +90,27 @@ Studio projects, C++ and other languages: see [library.md](library.md).
 ### The weights
 
 Ship `weights/escher.bin` (16.9 MB) with your program and give its path to
-`escher_open`. It is read once, into memory; the file is not needed afterwards.
-`escher_open` uses `fopen`: on Windows, give it a path that the C library can open
+`EscherOpen`. It is read once, into memory; the file is not needed afterwards.
+`EscherOpen` uses `fopen`: on Windows, give it a path that the C library can open
 (the desktop app sets the UTF-8 code page in its manifest for this).
 
 ## Rules
 
-1. **One `escher_t` belongs to one thread at a time.** The transmitter and the
+1. **One `Escher` belongs to one thread at a time.** The transmitter and the
    receiver share working memory, so not even those two may run at the same time on
-   the same `escher_t`. For full duplex, open two.
+   the same `Escher`. For full duplex, open two.
 2. **One receiver at a time per process.** Some of the receiver's working memory
-   is shared between all `escher_t` (static). Two transmitters in two threads, each
-   on its own `escher_t`, are fine; one transmitter and one receiver in two threads,
-   each on its own `escher_t`, are fine too. Several receivers, each on its own
-   `escher_t`, called in turn from one thread are fine as well: the shared memory is
+   is shared between all `Escher` (static). Two transmitters in two threads, each
+   on its own `Escher`, are fine; one transmitter and one receiver in two threads,
+   each on its own `Escher`, are fine too. Several receivers, each on its own
+   `Escher`, called in turn from one thread are fine as well: the shared memory is
    only scratch within a call.
 3. **Not on the real-time audio thread.** The receiver works in lumps: every 60 ms
    of signal it solves a window, which took up to 30 ms on an Apple M5 Max and
    80 ms on a 2018 desktop CPU (on average much less). Run it on a thread of its own
    and keep speech queued ahead of the loudspeaker (see [Real time](#real-time)).
-4. **Resets.** Call `escher_tx_reset` before each transmission and
-   `escher_rx_reset` after transmitting or after changing frequency, so that old
+4. **Resets.** Call `EscherTxReset` before each transmission and
+   `EscherRxReset` after transmitting or after changing frequency, so that old
    signal is not mixed with new.
 5. **The same signal at both ends.** Stations understand each other when their
    weights have the same signal number (Escher 1 now); the code's own version
@@ -123,76 +123,76 @@ Ship `weights/escher.bin` (16.9 MB) with your program and give its path to
 
 | Name | Value | Meaning |
 |---|---|---|
-| `ESCHER_SPEECH_RATE` | 16000 | speech samples per second |
-| `ESCHER_SIGNAL_RATE` | 24000 | signal samples (deviation, I/Q pairs, radio audio) per second |
-| `ESCHER_SPEECH_FRAME` | 480 | speech samples per 30 ms frame |
-| `ESCHER_SIGNAL_FRAME` | 720 | signal samples per frame |
-| `ESCHER_TX_END_MAX` | 8640 | room `escher_tx_end` needs |
+| `kEscherSpeechRate` | 16000 | speech samples per second |
+| `kEscherSignalRate` | 24000 | signal samples (deviation, I/Q pairs, radio audio) per second |
+| `kEscherSpeechFrame` | 480 | speech samples per 30 ms frame |
+| `kEscherSignalFrame` | 720 | signal samples per frame |
+| `kEscherTxEndMax` | 8640 | room `EscherTxEnd` needs |
 | `ESCHER_RX_MAX_OUT(n)` | 2n + 24000 | room the receivers need for n input samples |
 
 ### Opening and closing
 
 ```c
-escher_t *escher_open(const char *weights_path);
-void escher_close(escher_t *e);
+Escher *EscherOpen(const char *weights_path);
+void EscherClose(Escher *e);
 ```
 
-`escher_open` reads the weights file and prepares everything: about 0.1 s on a
+`EscherOpen` reads the weights file and prepares everything: about 0.1 s on a
 desktop computer. It returns NULL if the file cannot be opened, is not an Escher
-weights file of version 2, or is shorter than its header says. `escher_close(NULL)`
+weights file of version 2, or is shorter than its header says. `EscherClose(NULL)`
 does nothing.
 
 ### Transmitter functions
 
 ```c
-int  escher_tx_set_id(escher_t *e, const char *callsign, const char *grid);
-void escher_tx_reset(escher_t *e);
-int  escher_tx(escher_t *e, const float *speech, int n, float *deviation);
-int  escher_tx_end(escher_t *e, float *deviation);
-void escher_fm(const float *deviation, int n, double *phase, float *iq);
+int  EscherTxSetId(Escher *e, const char *callsign, const char *grid);
+void EscherTxReset(Escher *e);
+int  EscherTx(Escher *e, const float *speech, int n, float *deviation);
+int  EscherTxEnd(Escher *e, float *deviation);
+void EscherFm(const float *deviation, int n, double *phase, float *iq);
 ```
 
-**`escher_tx_set_id`** sets the callsign and Maidenhead grid locator (4 or 6
+**`EscherTxSetId`** sets the callsign and Maidenhead grid locator (4 or 6
 characters) sent beside the voice, every 2.4 s. Letters in either case. `NULL` or
 `""` as the callsign sends none (the grid alone cannot be sent). Returns 0, or −1 if
 they cannot be packed, and then sends none. What fits: one or two characters, a
 digit, and up to three letters (`W1AW`, `YT1GS`, `2E0ABC`), but not four letters
 after the digit or a slash (`W1AW/P`). It may be called at any time, also during a
 transmission; it takes effect from the next frame and stays set across
-`escher_tx_reset`.
+`EscherTxReset`.
 
-**`escher_tx_reset`** starts a new transmission: clears the encoder's history,
+**`EscherTxReset`** starts a new transmission: clears the encoder's history,
 the speech not yet sent, the filters and the frame count (so the pilot pattern and
 callsign block start from the beginning).
 
-**`escher_tx`** takes `n` speech samples, any number at a time, and writes the
+**`EscherTx`** takes `n` speech samples, any number at a time, and writes the
 deviation in Hz for every complete frame it now has: 720 samples per 480 speech
 samples. Leftover samples are kept for the next call. Returns the number of
 deviation samples written; `deviation` needs room for `3 * n / 2 + 720`. If every
 call since the reset gave a multiple of 480 samples, it returns exactly `3 * n / 2`.
 
-**`escher_tx_end`** finishes a transmission: it pads the last frame with silence and
+**`EscherTxEnd`** finishes a transmission: it pads the last frame with silence and
 adds 10 frames (300 ms) of complete silence, which tell the receiver that this is
 the end and let it get the last word out. Returns the number of samples written,
-at most `ESCHER_TX_END_MAX` (up to 11 frames). **Always send this**, or the last
+at most `kEscherTxEndMax` (up to 11 frames). **Always send this**, or the last
 word is lost and the receiver takes longer to go quiet.
 
-**`escher_fm`** turns deviation into I/Q of level 1, for an I/Q transmitter or a
+**`EscherFm`** turns deviation into I/Q of level 1, for an I/Q transmitter or a
 simulation: `n` deviation samples in, `n` pairs (`2n` floats) out. Keep `*phase` from
 call to call (0 at the start); it stays within ±π.
 
 ### Receiver functions
 
 ```c
-void escher_rx_reset(escher_t *e);
-int  escher_rx(escher_t *e, const float *iq, int n, float *out);
-int  escher_rx_audio(escher_t *e, const float *audio, int n, float *out);
-void escher_rx_status(const escher_t *e, escher_status_t *st);
+void EscherRxReset(Escher *e);
+int  EscherRx(Escher *e, const float *iq, int n, float *out);
+int  EscherRxAudio(Escher *e, const float *audio, int n, float *out);
+void EscherRxStatus(const Escher *e, EscherStatus *st);
 ```
 
-**`escher_rx_reset`** forgets the stream, the lock and the callsign read.
+**`EscherRxReset`** forgets the stream, the lock and the callsign read.
 
-**`escher_rx`** takes `n` I/Q pairs (`2n` floats, I first), any number at a time,
+**`EscherRx`** takes `n` I/Q pairs (`2n` floats, I first), any number at a time,
 and returns the number of speech samples written to `out`. It returns 0 while
 there is no signal, and otherwise speech in lumps of 960 samples (two frames) after
 each 60 ms of signal. Right after a lock it catches up on the half second before
@@ -201,11 +201,11 @@ a long stretch of signal at once.
 `out` needs room for `ESCHER_RX_MAX_OUT(n)` samples. When a signal ends, the lock is
 held for up to a second or so (it may be a fade) with silence as the speech.
 
-**`escher_rx_audio`** is the same for an ordinary FM radio's loudspeaker or headphone
-audio: `n` samples at 24 kHz. Switching between `escher_rx` and `escher_rx_audio`
+**`EscherRxAudio`** is the same for an ordinary FM radio's loudspeaker or headphone
+audio: `n` samples at 24 kHz. Switching between `EscherRx` and `EscherRxAudio`
 resets the receiver.
 
-**`escher_rx_status`** fills in:
+**`EscherRxStatus`** fills in:
 
 | Field | Meaning |
 |---|---|
@@ -214,35 +214,35 @@ resets the receiver.
 | `float cn0_db` | signal power over noise density, dB-Hz. From I/Q within about 1 dB, from 20 dB-Hz up; from radio audio a rough estimate |
 | `float freq_offset` | how far the signal is off tune, Hz, now (I/Q only; 0 from radio audio) |
 | `float value_snr_db` | how clean the voice values are believed to be, dB: 10 × mean log10 SNR of the values handed over |
-| `char callsign[12]`, `char grid[8]` | the last callsign and grid read, `""` if none. Kept after the signal goes, until `escher_rx_reset` |
+| `char callsign[12]`, `char grid[8]` | the last callsign and grid read, `""` if none. Kept after the signal goes, until `EscherRxReset` |
 
 When `sync` is 0, only the callsign and grid are filled in; the rest is 0.
 
 ### Functions for tests
 
 ```c
-void escher_encode_frame(escher_t *e, const float *speech480, float *v88);
-int  escher_decode_frame(escher_t *e, const float *v88, const float *csi44, float *out);
-void escher_decoder_noise(escher_t *e, int on);
-typedef void (*escher_tap_fn)(void *ctx, double at, long frame, const float *v88, const float *csi44);
-void escher_rx_tap(escher_t *e, escher_tap_fn fn, void *ctx);
+void EscherEncodeFrame(Escher *e, const float *speech480, float *v88);
+int  EscherDecodeFrame(Escher *e, const float *v88, const float *csi44, float *out);
+void EscherDecoderNoise(Escher *e, int on);
+typedef void (*EscherTapFn)(void *ctx, double at, long frame, const float *v88, const float *csi44);
+void EscherRxTap(Escher *e, EscherTapFn fn, void *ctx);
 ```
 
-**`escher_encode_frame`**: one 480-sample frame through the encoder, 88 values out
+**`EscherEncodeFrame`**: one 480-sample frame through the encoder, 88 values out
 (44 pairs; only the first of each pair is sent). Uses and updates the transmitter's
 encoder state.
 
-**`escher_decode_frame`**: 88 values and 44 log10 SNRs (−2 … 4; −2 = nothing known)
+**`EscherDecodeFrame`**: 88 values and 44 log10 SNRs (−2 … 4; −2 = nothing known)
 through the decoder. Returns the number of speech samples written: 480, except 0
 for the first frame after a reset, as the decoder's window fills. Uses and updates
 the receiver's decoder state. Together the two let you test the networks without a
 signal: encode, add noise, decode.
 
-**`escher_decoder_noise(e, 0)`** turns off the random phases in the decoder's
+**`EscherDecoderNoise(e, 0)`** turns off the random phases in the decoder's
 noise part, which makes its output repeatable; `1` turns them back on (the default).
 
-**`escher_rx_tap`** calls `fn` for every frame the receiver hands to the decoder,
-from inside `escher_rx`: where in the stream it starts (in signal samples since the
+**`EscherRxTap`** calls `fn` for every frame the receiver hands to the decoder,
+from inside `EscherRx`: where in the stream it starts (in signal samples since the
 last reset), its number, its 88 values (the empty slots and the two data slots
 included) and the 44 log10 SNRs. A `NULL` values pointer would mean a frame not
 received; the code now calls it for received frames only. `NULL` as `fn` turns it off.
@@ -273,21 +273,21 @@ received; the code now calls it for received frames only. `NULL` as `fn` turns i
 #include <stdio.h>
 
 /* Speech from `in` (raw float, 16 kHz) to deviation in `out` (raw float, 24 kHz). */
-int transmit(escher_t *e, FILE *in, FILE *out) {
-    float speech[480], dev[3 * 480 / 2 + 720], tail[ESCHER_TX_END_MAX];
+int transmit(Escher *e, FILE *in, FILE *out) {
+    float speech[480], dev[3 * 480 / 2 + 720], tail[kEscherTxEndMax];
     size_t k;
-    escher_tx_reset(e);
-    if (escher_tx_set_id(e, "W1AW", "FN31PR") != 0) fprintf(stderr, "callsign not sent\n");
+    EscherTxReset(e);
+    if (EscherTxSetId(e, "W1AW", "FN31PR") != 0) fprintf(stderr, "callsign not sent\n");
     while ((k = fread(speech, sizeof(float), 480, in)) > 0) {
-        int n = escher_tx(e, speech, (int)k, dev);
+        int n = EscherTx(e, speech, (int)k, dev);
         fwrite(dev, sizeof(float), (size_t)n, out);
     }
-    fwrite(tail, sizeof(float), (size_t)escher_tx_end(e, tail), out);
+    fwrite(tail, sizeof(float), (size_t)EscherTxEnd(e, tail), out);
     return 0;
 }
 ```
 
-In a live program, call `escher_tx` with whatever the sound card gives (say 10 or
+In a live program, call `EscherTx` with whatever the sound card gives (say 10 or
 20 ms at a time); the deviation comes out in steps of 720 samples.
 
 ### Into a transmitter
@@ -299,7 +299,7 @@ deviation (24 kHz to 48 kHz is a simple 1:2 with a good low-pass). If it takes
 8-bit samples, carry the rounding error on to the next sample (error feedback), so
 that the noise of the rounding does not land in Escher's band.
 
-**I/Q transmitter**: `escher_fm` gives I/Q of constant level at 24 kHz; resample to
+**I/Q transmitter**: `EscherFm` gives I/Q of constant level at 24 kHz; resample to
 the transmitter's rate and send it at the carrier frequency.
 
 **An FM radio's audio input.** The signal is frequency, flat from 400 Hz to 2 kHz,
@@ -326,7 +326,7 @@ samples as the pause lasted, rather than delaying everything after it. A hole of
 signal carries the pilots even in silence. The receiver needs about half a second
 of signal to find it, but then decodes from about half a second before the moment
 it found it, so a transmission that starts with speech loses little. Send the
-output of `escher_tx_end` before unkeying.
+output of `EscherTxEnd` before unkeying.
 
 ## Receiving from I/Q
 
@@ -336,12 +336,12 @@ output of `escher_tx_end` before unkeying.
    measures everything relative to the noise), but it must not clip, and an AGC
    that changes the level quickly looks like fading to the receiver.
 2. **Feed it as it comes**, any number of pairs at a time:
-   `n = escher_rx(e, iq, pairs, out)`, with room for `ESCHER_RX_MAX_OUT(pairs)` in `out`.
+   `n = EscherRx(e, iq, pairs, out)`, with room for `ESCHER_RX_MAX_OUT(pairs)` in `out`.
 3. **Play what comes out as it is.** No squelch, de-emphasis or filter: the
    receiver mutes itself when the signal goes. Do not add a mute that acts on a
    short drop in signal: in weak, fading signals that takes away words.
-4. **Show the status** a few times a second: `escher_rx_status`.
-5. **After transmitting or retuning**, `escher_rx_reset`.
+4. **Show the status** a few times a second: `EscherRxStatus`.
+5. **After transmitting or retuning**, `EscherRxReset`.
 
 ```c
 #include "escher.h"
@@ -349,16 +349,16 @@ output of `escher_tx_end` before unkeying.
 #include <string.h>
 
 /* I/Q from `in` (raw float pairs, 24 kHz) to speech in `out` (raw float, 16 kHz). */
-int receive(escher_t *e, FILE *in, FILE *out) {
+int receive(Escher *e, FILE *in, FILE *out) {
     enum { N = 1440 };                                     /* 60 ms at a time */
     static float iq[2 * N], speech[ESCHER_RX_MAX_OUT(N)];
-    escher_status_t st, last = {0};
+    EscherStatus st, last = {0};
     size_t k;
-    escher_rx_reset(e);
+    EscherRxReset(e);
     while ((k = fread(iq, 2 * sizeof(float), N, in)) > 0) {
-        int n = escher_rx(e, iq, (int)k, speech);
+        int n = EscherRx(e, iq, (int)k, speech);
         fwrite(speech, sizeof(float), (size_t)n, out);
-        escher_rx_status(e, &st);
+        EscherRxStatus(e, &st);
         if (st.sync != last.sync || strcmp(st.callsign, last.callsign))
             fprintf(stderr, "%s  %.0f dB-Hz  %+.0f Hz  %s %s\n", st.sync ? "locked" : "searching",
                     st.cn0_db, st.freq_offset, st.callsign, st.grid);
@@ -377,7 +377,7 @@ up to ±8.5 kHz, but a receiver tuned closer leaves more room for Doppler and dr
 
 ## Receiving from an FM radio's audio
 
-When there is no SDR, `escher_rx_audio` takes the audio of an ordinary FM receiver,
+When there is no SDR, `EscherRxAudio` takes the audio of an ordinary FM receiver,
 tuned to the signal:
 
 - the **loudspeaker or headphone** output, which has the radio's de-emphasis: that
@@ -387,7 +387,7 @@ tuned to the signal:
 - resampled to 24 kHz mono (from 48 kHz, 2:1 with a low-pass).
 
 It needs about 6 dB more signal than I/Q, more in fading, and has only been tested
-with simulated radios (`fmradio_rx` in `c/radiosim.c` is the radio it was tested
+with simulated radios (`FmRadioRx` in `c/radiosim.c` is the radio it was tested
 with: 12 kHz channel filter, discriminator, de-emphasis, 300 Hz low cut, 3 kHz high cut).
 The status has no frequency offset and only a rough `cn0_db`.
 
@@ -400,7 +400,7 @@ the same in Swift. The pattern:
 
 ```
 audio input callback ──► ring buffer ──► worker thread ──► ring buffer ──► audio output callback
-   (real-time thread,                  (escher_tx/escher_rx,               (real-time thread,
+   (real-time thread,                  (EscherTx/EscherRx,               (real-time thread,
     never blocks)                       may take 30-90 ms at times)          never blocks)
 ```
 
@@ -427,14 +427,14 @@ AMD Ryzen 5 2600 (2018) 4.5 / 11 times. The receiver's slowest single step was 3
 
 ## Tests and measurements
 
-- **Simulate** with `c/radiosim.h`: `radiosim_run` adds noise at a given C/N0,
+- **Simulate** with `c/radiosim.h`: `RadioSimRun` adds noise at a given C/N0,
   mistuning, Rayleigh fading, slow level changes, dropouts and impulse noise to I/Q
-  of level 1; `fmvoice_tx`/`fmvoice_rx` are ordinary FM voice for comparison;
-  `fmradio_rx` is an FM radio's loudspeaker output. Two `radiosim_t` opened with the
+  of level 1; `FmVoiceTx`/`FmVoiceRx` are ordinary FM voice for comparison;
+  `FmRadioRx` is an FM radio's loudspeaker output. Two `RadioSim` opened with the
   same seed and run with the same settings fade alike, for a fair comparison.
-- **The networks alone:** `escher_encode_frame`, noise of your own, `escher_decode_frame`,
-  with `escher_decoder_noise(e, 0)` for repeatable output.
-- **What the receiver saw:** `escher_rx_tap`, or `escher rx ... values.f32` from the
+- **The networks alone:** `EscherEncodeFrame`, noise of your own, `EscherDecodeFrame`,
+  with `EscherDecoderNoise(e, 0)` for repeatable output.
+- **What the receiver saw:** `EscherRxTap`, or `escher rx ... values.f32` from the
   command line.
 - **End to end:** `escher-desktop --selftest` runs 10 seconds of speech through the
   transmitter, the simulated link and the receiver and checks lock, callsign and
@@ -447,15 +447,15 @@ AMD Ryzen 5 2600 (2018) 4.5 / 11 times. The receiver's slowest single step was 3
 
 | What happens | Why, and what to do |
 |---|---|
-| `escher_open` returns NULL | wrong path; a weights file from another version; a truncated download (it must be 16,923,472 bytes) |
+| `EscherOpen` returns NULL | wrong path; a weights file from another version; a truncated download (it must be 16,923,472 bytes) |
 | Never locks, strong signal | not 24 kHz complex; I and Q not interleaved; clipping; more than 8.5 kHz off tune; deviation far too high (twice too much breaks I/Q reception) |
 | Never locks from radio audio | squelch closed; radio's noise reduction or voice processing on; flat data output instead of loudspeaker audio; signal too weak (needs about 6 dB more than I/Q) |
 | Locks, but the speech is garbled at a strong signal | the transmitter's stream slips (underruns); speech at the wrong sample rate; pre-emphasis or a limiter in the transmitter's audio path; different weights at the two ends |
 | Speech stutters | the receiver runs on the audio thread, or the queue ahead of the loudspeaker is too short; the computer is too slow (see Speed) |
-| The last word is cut off | `escher_tx_end` not sent |
+| The last word is cut off | `EscherTxEnd` not sent |
 | Mutes between words | a noise gate before the transmitter making complete silence |
-| No callsign shown | not in the form that can be packed (`escher_tx_set_id` returned −1); a weak signal needs a few 2.4 s blocks |
-| Old callsign still shown | it is kept until `escher_rx_reset` |
+| No callsign shown | not in the form that can be packed (`EscherTxSetId` returned −1); a weak signal needs a few 2.4 s blocks |
+| Old callsign still shown | it is kept until `EscherRxReset` |
 | Crash in a thread | the thread's stack is too small (macOS: 512 KB by default); or two receivers at once |
 
 ## On the air

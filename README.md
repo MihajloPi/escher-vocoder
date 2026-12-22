@@ -188,21 +188,21 @@ noise, is in [docs/command_line.md](docs/command_line.md).
 ```c
 #include "escher.h"
 
-escher_t *e = escher_open("weights/escher.bin");          /* NULL if it cannot be read */
+Escher *e = EscherOpen("weights/escher.bin");          /* NULL if it cannot be read */
 
 /* transmit: 16 kHz speech in, FM deviation in Hz out, 24,000 a second */
 float deviation[3 * 480 / 2 + 720];
-escher_tx_set_id(e, "W1AW", "FN31");
-int n = escher_tx(e, speech, 480, deviation);              /* 720 per 480 speech samples */
+EscherTxSetId(e, "W1AW", "FN31");
+int n = EscherTx(e, speech, 480, deviation);              /* 720 per 480 speech samples */
 /* ...and at the end of the transmission: */
-float tail[ESCHER_TX_END_MAX];
-int t = escher_tx_end(e, tail);
+float tail[kEscherTxEndMax];
+int t = EscherTxEnd(e, tail);
 
 /* receive: 24 kHz I/Q in, 16 kHz speech out */
 float out[ESCHER_RX_MAX_OUT(1440)];
-int m = escher_rx(e, iq, 1440, out);                      /* 0 while there is no signal */
+int m = EscherRx(e, iq, 1440, out);                      /* 0 while there is no signal */
 
-escher_close(e);
+EscherClose(e);
 ```
 
 Compile `c/escher.c` with `-O3 -ffast-math` and link the maths library, or link

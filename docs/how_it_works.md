@@ -68,8 +68,8 @@ into the phase, so every FM transmitter (with a suitable input, see
 
 ## The encoder: speech to 44 numbers
 
-The encoder runs once per frame on 480 speech samples (`escher_encode_frame`;
-`escher_tx` collects the frames for you).
+The encoder runs once per frame on 480 speech samples (`EscherEncodeFrame`;
+`EscherTx` collects the frames for you).
 
 1. **Analysis.** Every 10 ms (160 samples) the last 40 ms (640 samples) are
    windowed (Hann) and transformed: 321 frequency bins, 25 Hz apart. Per bin the
@@ -124,7 +124,7 @@ That is limited to ±3 kHz and then filtered (flat to 2.7 kHz, nothing above 3.6
 121 taps) to keep the spectrum clean. The result swings up to about 3.5 kHz, 1.04 kHz
 rms.
 
-For a simulation or an I/Q transmitter, `escher_fm` integrates the deviation back
+For a simulation or an I/Q transmitter, `EscherFm` integrates the deviation back
 into phase and gives cos and sin of it: I/Q of constant level 1.
 
 **What the pilots are for.** They are known to the receiver, so they show
@@ -139,7 +139,7 @@ left-over carrier to find the signal and to follow its phase and fading.
 
 ## The receiver from I/Q
 
-`escher_rx` takes 24 kHz I/Q at any level. It keeps the recent stream in memory
+`EscherRx` takes 24 kHz I/Q at any level. It keeps the recent stream in memory
 and works in two modes: **searching** while there is no lock, and **tracking**
 once it has one.
 
@@ -240,13 +240,13 @@ so most of the work is refining what is already nearly known.
    in the middle of a transmission, frames are dropped or silent frames inserted
    so that the speech stays on time.
 
-`escher_rx_status` reports `sync` once the first window is confirmed, and the
+`EscherRxStatus` reports `sync` once the first window is confirmed, and the
 values measured in step 3. `value_snr_db` is 10 times the mean log10 SNR of the
 values handed over: how clean the decoder's input is.
 
 ## The receiver from an FM radio's audio
 
-`escher_rx_audio` takes the loudspeaker or headphone audio of an ordinary FM
+`EscherRxAudio` takes the loudspeaker or headphone audio of an ordinary FM
 receiver, at 24 kHz. An FM radio's discriminator gives frequency, and its
 de-emphasis (6 dB per octave down) turns frequency back into phase. So between
 about 300 Hz and 3 kHz the radio's audio is Escher's phase, at some unknown volume
@@ -272,7 +272,7 @@ left to follow, and the rest becomes a linear problem. The differences from I/Q:
   frequency error to report: the radio did the tuning.
 
 It needs about 6 dB more signal than I/Q, more in fading. Changing between
-`escher_rx` and `escher_rx_audio` resets the receiver.
+`EscherRx` and `EscherRxAudio` resets the receiver.
 
 ## The decoder: numbers back to speech
 
@@ -298,7 +298,7 @@ values 0 and CSI −2, which the decoder was trained to read as "nothing known".
 
 Harmonics plus noise, rather than a waveform-generating network, keeps the decoder
 small enough for one CPU core and makes voiced speech stable even when the
-received values are noisy. `escher_decoder_noise(e, 0)` turns the random phases
+received values are noisy. `EscherDecoderNoise(e, 0)` turns the random phases
 off, for repeatable tests.
 
 ## The end of a signal
@@ -313,7 +313,7 @@ output has a gate:
 - After 6 steps gone in a row (360 ms) the sound is turned off over 10 ms; after 4
   steps (240 ms) if the signal had been strong, and 3 (180 ms) for a new lock, which
   may be a mistake. It comes back once the signal has been good again for a step or two.
-- **End of transmission.** `escher_tx_end` sends 300 ms of complete silence, which no
+- **End of transmission.** `EscherTxEnd` sends 300 ms of complete silence, which no
   microphone gives. When the decoder's output is that silent, the receiver knows the
   transmission is over and mutes after only 2 steps gone (120 ms). This is why a
   noise gate that makes complete silence between words must not come before the
@@ -344,7 +344,7 @@ prefix (the first may be a letter or digit, or be left out), one digit, then up 
 three letters. So `W1AW`, `N4IP`, `YT1GS`, `9A1AA` and `2E0ABC` fit; `VK2ABCD` (four
 letters after the digit), `W1AW/P` and anything with a slash do not. The grid is a
 Maidenhead locator of 4 (`FN31`) or 6 (`FN31PR`) characters. Letters may be given in
-either case. `escher_tx_set_id` returns −1 for anything that does not fit, and then
+either case. `EscherTxSetId` returns −1 for anything that does not fit, and then
 sends no callsign at all.
 
 **Reading it.** The receiver adds up the soft bits of every repeat, each weighted
@@ -354,7 +354,7 @@ block have to be tried, each with a Viterbi decoder over three laps of the
 tail-biting code. Only a block whose CRC fits is shown. Weak signals need a few
 repeats; strong ones are read after the first block.
 
-The last callsign read stays in `escher_rx_status` until `escher_rx_reset`.
+The last callsign read stays in `EscherRxStatus` until `EscherRxReset`.
 
 ## Delay
 
@@ -387,7 +387,7 @@ same file**. Little-endian:
 Each table is `rows, cols, type` (3 × int32), then either `rows × cols` float32
 (type 32), or `rows` float32 scales and `rows × cols` int8 (type 8; value = scale of
 its row × int8). The tables are read one after the other into one array, in the
-order that `escher_open` takes them. `escher_open` returns NULL if anything does not
+order that `EscherOpen` takes them. `EscherOpen` returns NULL if anything does not
 match: a wrong magic or version, a short file, or a total that is not what the
 header implies. In memory everything becomes float32: about 62 MB, 72 MB in all with
 the working memory.

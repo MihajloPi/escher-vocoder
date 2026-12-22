@@ -35,7 +35,7 @@ escher rxaudio WEIGHTS audio.f32     speech.f32    [values.f32]
 `WEIGHTS` is `weights/escher.bin`.
 
 **`tx`** reads speech and writes the FM deviation of the whole transmission,
-including the end (`escher_tx_end`: 300 ms of silence that marks the end). `CALL`
+including the end (`EscherTxEnd`: 300 ms of silence that marks the end). `CALL`
 and `GRID` are sent beside the voice; if they cannot be packed it says
 `callsign or grid not understood` and sends none (see
 [how_it_works.md](how_it_works.md#callsign-and-grid) for what fits). The output has
@@ -202,4 +202,4 @@ print("mean SNR %.1f dB" % (10 * csi.mean()))
 ```
 
 The 44 voice values of frame *f* are `values[f, 0::2]`. Comparing them with what the
-encoder sent (`escher_encode_frame` on the same speech) shows the noise on each value.
+encoder sent (`EscherEncodeFrame` on the same speech) shows the noise on each value.

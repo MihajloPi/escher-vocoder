@@ -34,9 +34,9 @@ and receive loops, is in [using_escher.md](using_escher.md).
 | Header | `c/escher.h`: plain C, usable from C++ as it is |
 | Language | C99 |
 | Depends on | the C library and its maths library (`-lm`), nothing else |
-| Weights | `weights/escher.bin`, 16.9 MB, loaded by `escher_open` at run time |
-| Memory | about 72 MB per open handle (`escher_t`) |
-| Start-up | `escher_open` takes about 0.1 s |
+| Weights | `weights/escher.bin`, 16.9 MB, loaded by `EscherOpen` at run time |
+| Memory | about 72 MB per open handle (`Escher`) |
+| Start-up | `EscherOpen` takes about 0.1 s |
 | Speed | receiving 4.5× faster than real time and transmitting 11× on a 2018 desktop CPU, one core |
 | Machines | any with little-endian floats (x86, x86-64, ARM, ARM64), as the weights are read as they are stored. Windows, macOS and Linux are built and tested by the CI |
 | Licence | MIT, the weights included ([LICENSE](../LICENSE)) |
@@ -85,54 +85,54 @@ static float gauss(void) {                        /* a normal random number */
 
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: hello_escher WEIGHTS [speech.f32]\n"); return 1; }
-    escher_t *e = escher_open(argv[1]);
+    Escher *e = EscherOpen(argv[1]);
     if (!e) { fprintf(stderr, "cannot load %s\n", argv[1]); return 1; }
 
     /* 1. Speech: from a file, or 6 seconds of a 120 Hz hum. */
-    int n = 6 * ESCHER_SPEECH_RATE;
+    int n = 6 * kEscherSpeechRate;
     float *speech = malloc(sizeof(float) * n);
     FILE *f = argc > 2 ? fopen(argv[2], "rb") : NULL;
     if (f) { n = (int)fread(speech, sizeof(float), n, f); fclose(f); }
     else for (int i = 0; i < n; i++) {
         float s = 0;
-        for (int h = 1; h <= 20; h++) s += sinf(6.2831853f * 120 * h * i / ESCHER_SPEECH_RATE) / h;
+        for (int h = 1; h <= 20; h++) s += sinf(6.2831853f * 120 * h * i / kEscherSpeechRate) / h;
         speech[i] = 0.05f * s;
     }
 
     /* 2. Transmit: deviation in Hz at 24 kHz, in 30 ms frames, then the end. */
-    float *dev = malloc(sizeof(float) * (3 * n / 2 + 720 + ESCHER_TX_END_MAX));
+    float *dev = malloc(sizeof(float) * (3 * n / 2 + 720 + kEscherTxEndMax));
     int m = 0;
-    escher_tx_reset(e);
-    escher_tx_set_id(e, "W1AW", "FN31");
-    for (int i = 0; i + ESCHER_SPEECH_FRAME <= n; i += ESCHER_SPEECH_FRAME)
-        m += escher_tx(e, speech + i, ESCHER_SPEECH_FRAME, dev + m);
-    m += escher_tx_end(e, dev + m);
+    EscherTxReset(e);
+    EscherTxSetId(e, "W1AW", "FN31");
+    for (int i = 0; i + kEscherSpeechFrame <= n; i += kEscherSpeechFrame)
+        m += EscherTx(e, speech + i, kEscherSpeechFrame, dev + m);
+    m += EscherTxEnd(e, dev + m);
 
     /* 3. The radio link: FM to I/Q, after half a second of nothing, plus noise
      *    for 40 dB-Hz (C/N0): signal power 1, noise 24000 / 10^4 in all. */
-    int lead = ESCHER_SIGNAL_RATE / 2, pairs = lead + m;
+    int lead = kEscherSignalRate / 2, pairs = lead + m;
     float *iq = calloc(2 * (size_t)pairs, sizeof(float));
     double phase = 0;
-    escher_fm(dev, m, &phase, iq + 2 * lead);
-    float sd = sqrtf(ESCHER_SIGNAL_RATE / 1e4f / 2);
+    EscherFm(dev, m, &phase, iq + 2 * lead);
+    float sd = sqrtf(kEscherSignalRate / 1e4f / 2);
     for (int i = 0; i < 2 * pairs; i++) iq[i] += sd * gauss();
 
     /* 4. Receive, 20 ms at a time, as an SDR would hand it over. */
     float *out = malloc(sizeof(float) * ESCHER_RX_MAX_OUT(480));
     FILE *heard = fopen("heard.f32", "wb");
-    escher_status_t st, last = {0};
-    escher_rx_reset(e);
+    EscherStatus st, last = {0};
+    EscherRxReset(e);
     for (int i = 0; i + 480 <= pairs; i += 480) {
-        int k = escher_rx(e, iq + 2 * i, 480, out);
+        int k = EscherRx(e, iq + 2 * i, 480, out);
         fwrite(out, sizeof(float), k, heard);
-        escher_rx_status(e, &st);
+        EscherRxStatus(e, &st);
         if (st.sync != last.sync || strcmp(st.callsign, last.callsign))
-            printf("%5.2f s: %s, %.1f dB-Hz, %+.0f Hz %s %s\n", (double)i / ESCHER_SIGNAL_RATE,
+            printf("%5.2f s: %s, %.1f dB-Hz, %+.0f Hz %s %s\n", (double)i / kEscherSignalRate,
                    st.sync ? "locked" : "searching", st.cn0_db, st.freq_offset, st.callsign, st.grid);
         last = st;
     }
     fclose(heard);
-    escher_close(e);
+    EscherClose(e);
     free(speech); free(dev); free(iq); free(out);
     return last.callsign[0] ? 0 : 2;              /* 0 if the callsign came through */
 }
@@ -288,7 +288,7 @@ target_compile_definitions(hello_escher PRIVATE ESCHER_WEIGHTS="${ESCHER_WEIGHTS
 ```
 
 Here the installed weights' path is built into the program as `ESCHER_WEIGHTS`, to
-give to `escher_open`. If Escher is not installed where CMake looks by itself, tell it
+give to `EscherOpen`. If Escher is not installed where CMake looks by itself, tell it
 where: `cmake -B build -DCMAKE_PREFIX_PATH=/path/to/escher`.
 
 `find_package(escher 0.1)` accepts any 0.1.x and refuses any other version
@@ -379,15 +379,15 @@ the handle for you:
 #include <memory>
 #include <vector>
 
-struct EscherCloser { void operator()(escher_t *e) const { escher_close(e); } };
-using Escher = std::unique_ptr<escher_t, EscherCloser>;
+struct EscherCloser { void operator()(Escher *e) const { EscherClose(e); } };
+using Escher = std::unique_ptr<Escher, EscherCloser>;
 
 int main(int, char **argv) {
-    Escher e(escher_open(argv[1]));
+    Escher e(EscherOpen(argv[1]));
     if (!e) return 1;
-    std::vector<float> speech(ESCHER_SPEECH_FRAME, 0.0f), dev(3 * ESCHER_SPEECH_FRAME / 2 + 720);
-    escher_tx_reset(e.get());
-    int n = escher_tx(e.get(), speech.data(), (int)speech.size(), dev.data());
+    std::vector<float> speech(kEscherSpeechFrame, 0.0f), dev(3 * kEscherSpeechFrame / 2 + 720);
+    EscherTxReset(e.get());
+    int n = EscherTx(e.get(), speech.data(), (int)speech.size(), dev.data());
     std::printf("%d deviation samples\n", n);           // 720
 }
 ```
@@ -413,13 +413,13 @@ The types you need:
 
 | C | Meaning | Python ctypes | C# | Rust |
 |---|---|---|---|---|
-| `escher_t *` | an opaque handle | `c_void_p` | `IntPtr` | `*mut c_void` |
+| `Escher *` | an opaque handle | `c_void_p` | `IntPtr` | `*mut c_void` |
 | `const char *` | a path, callsign or grid, NUL-terminated | `c_char_p` | `string` (ANSI) | `*const c_char` |
 | `float *` | an array of 32-bit floats | `ndpointer(float32)` | `float[]` | `*mut f32` |
-| `double *` | one 64-bit float, kept by you (`escher_fm`'s phase) | `POINTER(c_double)` | `ref double` | `*mut f64` |
+| `double *` | one 64-bit float, kept by you (`EscherFm`'s phase) | `POINTER(c_double)` | `ref double` | `*mut f64` |
 | `int` | 32 bits | `c_int` | `int` | `i32` |
 
-`escher_status_t` is 40 bytes, with no padding:
+`EscherStatus` is 40 bytes, with no padding:
 
 | Offset | Field | Type |
 |---|---|---|
@@ -433,7 +433,7 @@ The types you need:
 
 The caller provides every buffer, with room for what the function may write: see the
 sizes in [using_escher.md](using_escher.md#api-reference). Nothing the library
-returns has to be freed, except the handle, with `escher_close`.
+returns has to be freed, except the handle, with `EscherClose`.
 
 ## From Python
 
@@ -444,7 +444,7 @@ A complete binding in 70 lines, with numpy: `escher_py.py`.
 import ctypes, os
 import numpy as np
 
-class Status(ctypes.Structure):                   # escher_status_t
+class Status(ctypes.Structure):                   # EscherStatus
     _fields_ = [("sync", ctypes.c_int), ("blanked", ctypes.c_int),
                 ("cn0_db", ctypes.c_float), ("freq_offset", ctypes.c_float),
                 ("value_snr_db", ctypes.c_float),
@@ -454,42 +454,42 @@ F = np.ctypeslib.ndpointer(np.float32, flags="C_CONTIGUOUS")
 
 def load(path):
     lib = ctypes.CDLL(path)
-    lib.escher_open.restype = ctypes.c_void_p
-    lib.escher_open.argtypes = [ctypes.c_char_p]
-    lib.escher_close.argtypes = [ctypes.c_void_p]
-    lib.escher_tx_reset.argtypes = [ctypes.c_void_p]
-    lib.escher_tx_set_id.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
-    lib.escher_tx.argtypes = [ctypes.c_void_p, F, ctypes.c_int, F]
-    lib.escher_tx_end.argtypes = [ctypes.c_void_p, F]
-    lib.escher_fm.argtypes = [F, ctypes.c_int, ctypes.POINTER(ctypes.c_double), F]
-    lib.escher_rx_reset.argtypes = [ctypes.c_void_p]
-    lib.escher_rx.argtypes = [ctypes.c_void_p, F, ctypes.c_int, F]
-    lib.escher_rx_audio.argtypes = [ctypes.c_void_p, F, ctypes.c_int, F]
-    lib.escher_rx_status.argtypes = [ctypes.c_void_p, ctypes.POINTER(Status)]
+    lib.EscherOpen.restype = ctypes.c_void_p
+    lib.EscherOpen.argtypes = [ctypes.c_char_p]
+    lib.EscherClose.argtypes = [ctypes.c_void_p]
+    lib.EscherTxReset.argtypes = [ctypes.c_void_p]
+    lib.EscherTxSetId.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+    lib.EscherTx.argtypes = [ctypes.c_void_p, F, ctypes.c_int, F]
+    lib.EscherTxEnd.argtypes = [ctypes.c_void_p, F]
+    lib.EscherFm.argtypes = [F, ctypes.c_int, ctypes.POINTER(ctypes.c_double), F]
+    lib.EscherRxReset.argtypes = [ctypes.c_void_p]
+    lib.EscherRx.argtypes = [ctypes.c_void_p, F, ctypes.c_int, F]
+    lib.EscherRxAudio.argtypes = [ctypes.c_void_p, F, ctypes.c_int, F]
+    lib.EscherRxStatus.argtypes = [ctypes.c_void_p, ctypes.POINTER(Status)]
     return lib
 
 class Escher:
     def __init__(self, lib, weights):
         self.lib = lib
-        self.e = lib.escher_open(os.fsencode(weights))
+        self.e = lib.EscherOpen(os.fsencode(weights))
         if not self.e:
             raise OSError("cannot load " + weights)
 
     def close(self):
         if self.e:
-            self.lib.escher_close(self.e)
+            self.lib.EscherClose(self.e)
             self.e = None
 
     def transmit(self, speech, callsign="", grid=""):
         """16 kHz speech -> the deviation in Hz at 24 kHz, end included."""
         lib, e = self.lib, self.e
         speech = np.ascontiguousarray(speech, np.float32)
-        lib.escher_tx_reset(e)
-        if lib.escher_tx_set_id(e, callsign.encode(), grid.encode()):
+        lib.EscherTxReset(e)
+        if lib.EscherTxSetId(e, callsign.encode(), grid.encode()):
             raise ValueError("callsign or grid cannot be sent")
         out = np.empty(3 * len(speech) // 2 + 720 + 12 * 720, np.float32)
-        n = lib.escher_tx(e, speech, len(speech), out)
-        n += lib.escher_tx_end(e, out[n:])
+        n = lib.EscherTx(e, speech, len(speech), out)
+        n += lib.EscherTxEnd(e, out[n:])
         return out[:n]
 
     def receive(self, iq, step=480):
@@ -499,18 +499,18 @@ class Escher:
         x[0::2], x[1::2] = iq.real, iq.imag
         out = np.empty(2 * step + 24000, np.float32)        # ESCHER_RX_MAX_OUT(step)
         speech, st = [], Status()
-        lib.escher_rx_reset(e)
+        lib.EscherRxReset(e)
         for i in range(0, len(iq) - step + 1, step):
-            n = lib.escher_rx(e, x[2 * i:2 * (i + step)], step, out)
+            n = lib.EscherRx(e, x[2 * i:2 * (i + step)], step, out)
             speech.append(out[:n].copy())
-        lib.escher_rx_status(e, ctypes.byref(st))
+        lib.EscherRxStatus(e, ctypes.byref(st))
         return np.concatenate(speech), st
 
     def fm(self, deviation):
         """Deviation -> complex I/Q of level 1, as an FM transmitter makes it."""
         deviation = np.ascontiguousarray(deviation, np.float32)
         iq = np.empty(2 * len(deviation), np.float32)
-        self.lib.escher_fm(deviation, len(deviation), ctypes.byref(ctypes.c_double(0)), iq)
+        self.lib.EscherFm(deviation, len(deviation), ctypes.byref(ctypes.c_double(0)), iq)
         return iq[0::2] + 1j * iq[1::2]
 ```
 
@@ -554,7 +554,7 @@ handle, one receiver per process.
 
 ## Shipping the weights
 
-The library does not contain the weights: `escher_open` reads them from a file, once,
+The library does not contain the weights: `EscherOpen` reads them from a file, once,
 into memory, and the file is not used again. Transmitter and receiver must use the
 same file.
 
@@ -565,12 +565,12 @@ same file.
 | Linux, installed | `share/<your program>/` (or Escher's own `share/escher/`) |
 | Development | point at `weights/escher.bin`, or `ESCHER_WEIGHTS_FILE` from CMake |
 
-`escher_open` opens the path with `fopen`. On Windows `fopen` takes the system's
+`EscherOpen` opens the path with `fopen`. On Windows `fopen` takes the system's
 ANSI code page, not UTF-8, so a path with characters outside it fails, unless the
 program declares UTF-8 as its code page in its manifest (as the desktop app does,
 in `desktop/escher.manifest`), or you give a short or ASCII-only path.
 
-`escher_open` returns NULL if the file cannot be opened, is not an Escher weights file
+`EscherOpen` returns NULL if the file cannot be opened, is not an Escher weights file
 of this version, is cut short, or memory runs out. It does not say which; check the
 path first.
 
@@ -593,7 +593,7 @@ Two kinds of number, which say different things:
 So:
 
 - pin a commit (FetchContent `GIT_TAG`, or the submodule's commit);
-- keep the weights from the same commit as the code (`escher_open` refuses a weights
+- keep the weights from the same commit as the code (`EscherOpen` refuses a weights
   file of another format version, but not one trained differently);
 - on the air, both ends need the same signal number.
 
@@ -601,13 +601,13 @@ So:
 
 | Problem | Cause, and what to do |
 |---|---|
-| `escher_open` returns NULL | wrong path (relative paths are from the working folder, not the program's), not `escher.bin`, a file from another version, or cut short (a git checkout without the weights: check its size, 16,923,472 bytes, or its SHA-256 against the README) |
+| `EscherOpen` returns NULL | wrong path (relative paths are from the working folder, not the program's), not `escher.bin`, a file from another version, or cut short (a git checkout without the weights: check its size, 16,923,472 bytes, or its SHA-256 against the README) |
 | Link errors about `sqrt`, `exp`, `log` | the maths library: add `-lm` (CMake's `escher::escher` does it) |
 | `cl : Command line error D8016: '/RTC1' and '/O2' command-line options are incompatible` | you compile `escher.c` yourself in a Debug configuration: set its Basic Runtime Checks to Default ([above](#in-a-visual-studio-project)) |
 | The receiver does not keep up with real time | `escher.c` was compiled without optimisation; or it runs on the audio thread ([Real time](using_escher.md#real-time)) |
 | `find_package` does not find `escher` | `-DCMAKE_PREFIX_PATH=` the folder you installed to; or the version you asked for is not 0.1.x |
 | `Could not find ... escher.pc` | `PKG_CONFIG_PATH=` the installed `lib/pkgconfig` |
 | Python: `OSError` or `FileNotFoundError` loading the library | give `CDLL` the full path. On Windows a DLL built with MinGW needs its runtime DLLs too: put them next to it, or `os.add_dll_directory()` their folder (Python does not look in `PATH` for these) |
-| `escher_tx_set_id` returns −1 | the callsign or grid cannot be packed ([what fits](how_it_works.md#callsign-and-grid)) |
+| `EscherTxSetId` returns −1 | the callsign or grid cannot be packed ([what fits](how_it_works.md#callsign-and-grid)) |
 | Crashes or garbage when two threads use Escher | see the [rules](using_escher.md#rules): one handle per thread, and no two receivers running at the same moment |
 | Two receivers in one program | give each its own handle and call them in turn from one thread (their output is then exactly what each would give alone), or put the second in another process. Two threads receiving at once share scratch memory and spoil each other |
