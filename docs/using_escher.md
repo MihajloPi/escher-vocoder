@@ -78,8 +78,8 @@ I/Q), tuning error, how clean the voice values are, and the callsign and grid.
 
 ## Examples
 
-- `cli/escher_cli.c`: files in, files out. The shortest example.
-- `app/Engine.swift`: live audio, the queue ahead of the speaker, status.
+- `src/escher_cli.c`: files in, files out. The shortest example.
+- `desktop_app/Engine.swift`: live audio, the queue ahead of the speaker, status.
 
 ## On the air
 

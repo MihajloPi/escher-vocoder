@@ -10,4 +10,4 @@ trimmed and brought to the same loudness.
 | `2_Polish_man.wav` | FLEURS, pl_pl, 5966558562634914374 |
 | `3_Japanese_woman.wav` | FLEURS, ja_jp, 18091133708988275999 |
 
-To add a voice, put another WAV file here and run `app/build.sh` again.
+To add a voice, put another WAV file here and run `desktop_app/build.sh` again.

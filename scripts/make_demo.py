@@ -10,7 +10,7 @@ class Set(C.Structure): _fields_ = [("cn0_db", C.c_float), ("tuning_hz", C.c_flo
 def library():
     so = os.path.join(tempfile.mkdtemp(), "e.so")
     subprocess.run(["cc", "-O3", "-ffast-math", "-shared", "-fPIC", "-I", os.path.join(ROOT, "include"), "-o", so,
-                    os.path.join(ROOT, "src", "escher.c"), os.path.join(ROOT, "sim", "radiosim.c"), "-lm"], check=True); l = C.CDLL(so)
+                    os.path.join(ROOT, "src", "escher.c"), os.path.join(ROOT, "src", "radiosim.c"), "-lm"], check=True); l = C.CDLL(so)
     for n, r, a in (("escher_open", V, [C.c_char_p]), ("escher_tx", C.c_int, [V, F, C.c_int, F]), ("escher_tx_end", C.c_int, [V, F]), ("escher_fm", None, [F, C.c_int, V, F]), ("escher_rx", C.c_int, [V, F, C.c_int, F]),
                     ("radiosim_open", V, [C.c_uint]), ("radiosim_run", None, [V, V, F, C.c_int]), ("fmvoice_open", V, [C.c_float]), ("fmvoice_tx", None, [V, F, C.c_int, F]), ("fmvoice_rx", None, [V, F, C.c_int, F, C.c_int])):
         f = getattr(l, n); f.restype = r; f.argtypes = a

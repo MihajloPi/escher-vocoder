@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build Escher.app (macOS test app). usage: app/build.sh [WEIGHTS.bin [SAMPLE.wav]]
+# Build Escher.app (macOS test app). usage: desktop_app/build.sh [WEIGHTS.bin [SAMPLE.wav]]
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$HERE/../build"
@@ -9,7 +9,7 @@ OLD="$OUT/Escher.app"
 rm -rf "$OUT/new"
 mkdir -p "$OUT/obj" "$APP/Contents/MacOS" "$RES"
 cc -O3 -ffast-math -std=c99 -I "$HERE/../include" -c "$HERE/../src/escher.c" -o "$OUT/obj/escher.o"
-cc -O3 -ffast-math -std=c99 -c "$HERE/../sim/radiosim.c" -o "$OUT/obj/radiosim.o"
+cc -O3 -ffast-math -std=c99 -I "$HERE/../include" -c "$HERE/../src/radiosim.c" -o "$OUT/obj/radiosim.o"
 swiftc -O -swift-version 5 -parse-as-library -I "$HERE/CEscher" \
     "$HERE/App.swift" "$HERE/Engine.swift" "$OUT/obj/escher.o" "$OUT/obj/radiosim.o" -o "$APP/Contents/MacOS/Escher"
 cp "$HERE/Info.plist" "$APP/Contents/Info.plist"

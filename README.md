@@ -32,7 +32,7 @@ kHz channel the noise is 2.5 times as strong as the signal). The FM has the usua
 | Japanese woman, 34 dB-Hz | | [WAV](docs/audio/japanese_woman_34dB_fm.wav) | [WAV](docs/audio/japanese_woman_34dB_escher.wav) |
 
 Neither voice was used in training. The radio link is simulated; the codec is the
-C library in this repository. Sources: [app/voices](app/voices/README.md).
+C library in this repository. Sources: [desktop_app/voices](desktop_app/voices/README.md).
 
 ## What it does
 
@@ -148,7 +148,7 @@ build/escher rxaudio weights/escher.bin audio.f32 speech.f32
 One core of an Apple M5 Max receives at about 11 times real time and transmits
 at about 60 times, with 72 MB of memory.
 
-**Mac app:** `app/build.sh weights/escher.bin` builds `build/Escher.app`.
+**Mac app:** `desktop_app/build.sh weights/escher.bin` builds `build/Escher.app`.
 It sends your voice or a recording through a simulated radio link, next to
 ordinary FM, with sliders for signal strength, tuning and fading.
 
@@ -181,12 +181,10 @@ breaks compatibility gets a new signal number.
 
 | Path | What |
 |---|---|
-| `include/escher.h` | the library's header: all a program includes |
-| `src/` | the library: `escher.c`, which includes `rx.inc`, `audio.inc` and `ident.inc` |
-| `cli/` | the command-line tool (`make` builds it as `build/escher`) |
-| `sim/` | a simulated radio link and ordinary FM, for tests and the apps |
+| `include/` | the headers a program includes: `escher.h`, and `radiosim.h` for the simulated link |
+| `src/` | the C sources: the library `escher.c` (which includes the `.inc` files), the command-line tool `escher_cli.c` (`make` builds it as `build/escher`) and the simulated radio link `radiosim.c` |
 | `weights/escher.bin` | the trained networks, 8-bit |
-| `app/` | the Mac app |
+| `desktop_app/` | the Mac app and its voices |
 | `docs/using_escher.md` | how to put Escher in your own program |
 | `scripts/quality.py`, `scripts/make_demo.py` | make the graphs, numbers and samples on this page |
 | `scripts/gain.py` | measures the gain over ordinary FM in dB |
@@ -236,4 +234,4 @@ microphones, rooms, speech processors and noise.
 
 The code and the weights are MIT, see [LICENSE](LICENSE). The voice recordings in
 `app/voices` and `docs`, also inside the video, are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); who made them and what was
-changed is in [app/voices](app/voices/README.md).
+changed is in [desktop_app/voices](desktop_app/voices/README.md).
