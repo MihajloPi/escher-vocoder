@@ -12,10 +12,10 @@ LEVELS = (28, 31, 34, 37, 40, 43, 46, 49, 52, 55, 60)
 def one(a):
     p, weights, c = a; l = library(); x = read(p); y = np.r_[np.zeros(24000, np.float32), x, np.zeros(16000, np.float32)]; y = y[:len(y) // 480 * 480].copy()
     fm, es = links(l, weights, y, c); i = where(links(l, weights, y, 90)[0], x); nf = links(l, weights, y, c, 2500.)[0]
-    for n, r, g in (("fmradio_open", V, []), ("fmradio_rx", None, [V, F, C.c_int, F]), ("escher_rx_audio", C.c_int, [V, F, C.c_int, F])): f = getattr(l, n); f.restype = r; f.argtypes = g
-    e = l.escher_open(weights.encode()); n = len(y) * 3 // 2; d = np.zeros(n + 12 * 720, np.float32); k = l.escher_tx(e, y, len(y), d); k += l.escher_tx_end(e, d[k:]); d = d[:k].copy(); iq = np.zeros(2 * k, np.float32); ph = C.c_double(0)
-    l.escher_fm(d, k, C.byref(ph), iq); s = Set(c); l.radiosim_run(l.radiosim_open(1), C.byref(s), iq, k); r = l.fmradio_open(); b, au, o = [], np.zeros(1440, np.float32), np.zeros(2 * 1440 + 24000, np.float32)
-    for j in range(0, k - 1439, 1440): l.fmradio_rx(r, iq[2 * j:2 * j + 2880].copy(), 1440, au); b.append(o[:l.escher_rx_audio(e, au, 1440, o)].copy())
+    for n, r, g in (("FmRadioOpen", V, []), ("FmRadioRx", None, [V, F, C.c_int, F]), ("EscherRxAudio", C.c_int, [V, F, C.c_int, F])): f = getattr(l, n); f.restype = r; f.argtypes = g
+    e = l.EscherOpen(weights.encode()); n = len(y) * 3 // 2; d = np.zeros(n + 12 * 720, np.float32); k = l.EscherTx(e, y, len(y), d); k += l.EscherTxEnd(e, d[k:]); d = d[:k].copy(); iq = np.zeros(2 * k, np.float32); ph = C.c_double(0)
+    l.EscherFm(d, k, C.byref(ph), iq); s = Set(c); l.RadioSimRun(l.RadioSimOpen(1), C.byref(s), iq, k); r = l.FmRadioOpen(); b, au, o = [], np.zeros(1440, np.float32), np.zeros(2 * 1440 + 24000, np.float32)
+    for j in range(0, k - 1439, 1440): l.FmRadioRx(r, iq[2 * j:2 * j + 2880].copy(), 1440, au); b.append(o[:l.EscherRxAudio(e, au, 1440, o)].copy())
     sp = np.concatenate(b); q = []
     for z, at in ((es, None), (sp, None), (fm, i), (nf, i)):
         if len(z) < len(x) + 800: q.append(1.04); continue

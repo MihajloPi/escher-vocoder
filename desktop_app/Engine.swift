@@ -52,7 +52,7 @@ final class Engine: ObservableObject {
     @Published var voice: Voice? { didSet { if voice != oldValue, let v = voice { play(v) } } }
     // status
     @Published var running = false
-    @Published var status = escher_status_t()
+    @Published var status = EscherStatus()
     @Published var heard = ""
     @Published var badID = false
     @Published var spectrum: [Float] = []
@@ -73,13 +73,13 @@ final class Engine: ObservableObject {
     private var opened: [URL: [Float]] = [:]
 
     init() {
-        guard let w = Bundle.main.path(forResource: "escher", ofType: "bin"), let e = escher_open(w) else {
+        guard let w = Bundle.main.path(forResource: "escher", ofType: "bin"), let e = EscherOpen(w) else {
             error = "Cannot load the model weights (escher.bin)."
             return
         }
         codec = e
-        link = radiosim_open(1); linkFM = radiosim_open(1)          // same seed: the same fading for both
-        fm = fmvoice_open(5000); monitor = fmvoice_open(2500); radio = fmradio_open()
+        link = RadioSimOpen(1); linkFM = RadioSimOpen(1)          // same seed: the same fading for both
+        fm = FmVoiceOpen(5000); monitor = FmVoiceOpen(2500); radio = FmRadioOpen()
         if let s = Bundle.main.url(forResource: "sample", withExtension: "wav") { voices.append(Voice(name: "Sample", url: s)) }
         let clips = Bundle.main.urls(forResourcesWithExtension: "wav", subdirectory: "voices") ?? []
         for u in clips.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
@@ -169,7 +169,7 @@ final class Engine: ObservableObject {
             return
         }
         error = nil
-        escher_tx_reset(codec); escher_rx_reset(codec)
+        EscherTxReset(codec); EscherRxReset(codec)
         heard = ""; waterfall.removeAll()
         running = true
         let t = Thread { [weak self] in self?.work() }
@@ -186,7 +186,7 @@ final class Engine: ObservableObject {
         if useMic || micConverter != nil { audio.inputNode.removeTap(onBus: 0); micConverter = nil }
         audio.stop()
         if let s = source { audio.detach(s); source = nil }
-        status = escher_status_t()
+        status = EscherStatus()
     }
 
     private func work() {
@@ -197,7 +197,7 @@ final class Engine: ObservableObject {
         var rx = [Float](repeating: 0, count: 2 * (nsig + 720) + 24000)      // ESCHER_RX_MAX_OUT
         var db = [Float](repeating: 0, count: Engine.span), audible = [Float](repeating: 0, count: nsig + 720)
         var queue: [Float] = [], flowing = false   // speech from the receiver, waiting to be played
-        var phase = 0.0, st = escher_status_t(), id = ("", "\u{0}")
+        var phase = 0.0, st = EscherStatus(), id = ("", "\u{0}")
         var view = [Float](repeating: 0, count: 4 * nsig), turn = 0         // the last 120 ms, for the spectrum
         while running {
             if outRing.count > 16000 * 16 / 100 { usleep(4000); continue }
@@ -214,22 +214,22 @@ final class Engine: ObservableObject {
             plock.lock(); let p = shared; plock.unlock()
             var bad: Bool?
             if id != (p.call, p.grid) {
-                bad = escher_tx_set_id(codec, p.call.trimmingCharacters(in: .whitespaces), p.grid.trimmingCharacters(in: .whitespaces)) != 0
+                bad = EscherTxSetId(codec, p.call.trimmingCharacters(in: .whitespaces), p.grid.trimmingCharacters(in: .whitespaces)) != 0
                 id = (p.call, p.grid)
             }
             // The ISS straight overhead, 420 km up at 7.4 km/s, heard on 437.8 MHz: the middle 130 s, over and over.
             passTime = p.pass ? (passTime + Double(nsig) / 24000).truncatingRemainder(dividingBy: 130) : 0
             let along = 7400 * (passTime - 65), slide = p.pass ? -437.8e6 / 2.998e8 * 7400 * along / (420e3 * 420e3 + along * along).squareRoot() : 0
-            var set = radiosim_set_t(cn0_db: Float(p.cn0), tuning_hz: Float(p.tuning + slide), fade_hz: p.fading.hz,
+            var set = RadioSimSettings(cn0_db: Float(p.cn0), tuning_hz: Float(p.tuning + slide), fade_hz: p.fading.hz,
                                      hills: p.hills ? 1 : 0, gaps: p.gaps ? 1 : 0, noise: Int32(p.noise.rawValue))
-            let n = Int(escher_tx(codec, speech, Int32(step), &dev))
-            escher_fm(dev, Int32(n), &phase, &iq)
-            radiosim_run(link, &set, &iq, Int32(n))
+            let n = Int(EscherTx(codec, speech, Int32(step), &dev))
+            EscherFm(dev, Int32(n), &phase, &iq)
+            RadioSimRun(link, &set, &iq, Int32(n))
             let k: Int
-            if p.speaker { fmradio_rx(radio, iq, Int32(n), &audible); k = Int(escher_rx_audio(codec, audible, Int32(n), &rx)) }
-            else { k = Int(escher_rx(codec, iq, Int32(n), &rx)) }
-            fmvoice_tx(fm, speech, Int32(step), &iqFM)
-            radiosim_run(linkFM, &set, &iqFM, Int32(nsig))
+            if p.speaker { FmRadioRx(radio, iq, Int32(n), &audible); k = Int(EscherRxAudio(codec, audible, Int32(n), &rx)) }
+            else { k = Int(EscherRx(codec, iq, Int32(n), &rx)) }
+            FmVoiceTx(fm, speech, Int32(step), &iqFM)
+            RadioSimRun(linkFM, &set, &iqFM, Int32(nsig))
             // The receiver hands over speech in lumps; play it evenly, one step behind.
             queue.append(contentsOf: rx[0..<k])
             if queue.count > 6 * step { queue.removeFirst(queue.count - 2 * step) }
@@ -243,17 +243,17 @@ final class Engine: ObservableObject {
             }
             switch p.listen {
             case .escher: break
-            case .fm: fmvoice_rx(fm, iqFM, Int32(nsig), &out, 0)
+            case .fm: FmVoiceRx(fm, iqFM, Int32(nsig), &out, 0)
             case .original: out = speech
-            case .onAir: fmvoice_rx(monitor, iq, Int32(n), &out, 1)
+            case .onAir: FmVoiceRx(monitor, iq, Int32(n), &out, 1)
             }
             outRing.push(out, step)
             view.removeFirst(2 * nsig)
             view.append(contentsOf: (p.listen == .fm ? iqFM : iq)[0..<2 * nsig])
             turn ^= 1
             if turn == 1 && bad == nil { continue }                         // the window is redrawn every 120 ms
-            radiosim_spectrum(view, &db)
-            escher_rx_status(codec, &st)
+            RadioSimSpectrum(view, &db)
+            EscherRxStatus(codec, &st)
             let s = st, row = db
             let call = withUnsafeBytes(of: s.callsign) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
             let grid = withUnsafeBytes(of: s.grid) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }

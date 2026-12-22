@@ -11,8 +11,8 @@ def library():
     so = os.path.join(tempfile.mkdtemp(), "e.so")
     subprocess.run(["cc", "-O3", "-ffast-math", "-shared", "-fPIC", "-I", os.path.join(ROOT, "include"), "-o", so,
                     os.path.join(ROOT, "src", "escher.c"), os.path.join(ROOT, "src", "radiosim.c"), "-lm"], check=True); l = C.CDLL(so)
-    for n, r, a in (("escher_open", V, [C.c_char_p]), ("escher_tx", C.c_int, [V, F, C.c_int, F]), ("escher_tx_end", C.c_int, [V, F]), ("escher_fm", None, [F, C.c_int, V, F]), ("escher_rx", C.c_int, [V, F, C.c_int, F]),
-                    ("radiosim_open", V, [C.c_uint]), ("radiosim_run", None, [V, V, F, C.c_int]), ("fmvoice_open", V, [C.c_float]), ("fmvoice_tx", None, [V, F, C.c_int, F]), ("fmvoice_rx", None, [V, F, C.c_int, F, C.c_int])):
+    for n, r, a in (("EscherOpen", V, [C.c_char_p]), ("EscherTx", C.c_int, [V, F, C.c_int, F]), ("EscherTxEnd", C.c_int, [V, F]), ("EscherFm", None, [F, C.c_int, V, F]), ("EscherRx", C.c_int, [V, F, C.c_int, F]),
+                    ("RadioSimOpen", V, [C.c_uint]), ("RadioSimRun", None, [V, V, F, C.c_int]), ("FmVoiceOpen", V, [C.c_float]), ("FmVoiceTx", None, [V, F, C.c_int, F]), ("FmVoiceRx", None, [V, F, C.c_int, F, C.c_int])):
         f = getattr(l, n); f.restype = r; f.argtypes = a
     return l
 def read(p):
@@ -20,11 +20,11 @@ def read(p):
 def write(p, x):
     with wave.open(p, "wb") as w: w.setparams((1, 2, 16000, 0, "NONE", "")); w.writeframes((np.clip(x, -.99, .99) * 32767).astype("<i2").tobytes())
 def links(l, weights, y, cn0, dev=5000.):
-    s = Set(cn0); n = len(y) * 3 // 2; iq = np.zeros(2 * n, np.float32); f = l.fmvoice_open(dev); a = np.zeros(len(y) + 8, np.float32)
-    l.fmvoice_tx(f, y, len(y), iq); l.radiosim_run(l.radiosim_open(1), C.byref(s), iq, n); l.fmvoice_rx(f, iq, n, a, 0)
-    e = l.escher_open(weights.encode()); d = np.zeros(n + 12 * 720, np.float32); k = l.escher_tx(e, y, len(y), d); k += l.escher_tx_end(e, d[k:]); d = d[:k].copy(); iq = np.zeros(2 * k, np.float32); ph = C.c_double(0)
-    l.escher_fm(d, k, C.byref(ph), iq); l.radiosim_run(l.radiosim_open(1), C.byref(s), iq, k); b = []; o = np.zeros(2 * 1440 + 24000, np.float32)
-    for i in range(0, k, 1440): q = iq[2 * i:2 * i + 2880].copy(); b.append(o[:l.escher_rx(e, q, len(q) // 2, o)].copy())
+    s = Set(cn0); n = len(y) * 3 // 2; iq = np.zeros(2 * n, np.float32); f = l.FmVoiceOpen(dev); a = np.zeros(len(y) + 8, np.float32)
+    l.FmVoiceTx(f, y, len(y), iq); l.RadioSimRun(l.RadioSimOpen(1), C.byref(s), iq, n); l.FmVoiceRx(f, iq, n, a, 0)
+    e = l.EscherOpen(weights.encode()); d = np.zeros(n + 12 * 720, np.float32); k = l.EscherTx(e, y, len(y), d); k += l.EscherTxEnd(e, d[k:]); d = d[:k].copy(); iq = np.zeros(2 * k, np.float32); ph = C.c_double(0)
+    l.EscherFm(d, k, C.byref(ph), iq); l.RadioSimRun(l.RadioSimOpen(1), C.byref(s), iq, k); b = []; o = np.zeros(2 * 1440 + 24000, np.float32)
+    for i in range(0, k, 1440): q = iq[2 * i:2 * i + 2880].copy(); b.append(o[:l.EscherRx(e, q, len(q) // 2, o)].copy())
     return a, np.concatenate(b)
 def where(q, x):
     """Where x starts in q, by loudness over time."""

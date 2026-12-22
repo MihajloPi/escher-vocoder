@@ -121,14 +121,14 @@ signals make the voice rougher little by little instead of cutting it off.
 ```c
 #include "escher.h"
 
-escher_t *e = escher_open("weights/escher.bin");
+Escher *e = EscherOpen("weights/escher.bin");
 
 /* transmit: 16 kHz speech in, FM deviation in Hz out, 24,000 a second */
-escher_tx_set_id(e, "W1AW", "FN31");
-int n = escher_tx(e, speech, 480, deviation);
+EscherTxSetId(e, "W1AW", "FN31");
+int n = EscherTx(e, speech, 480, deviation);
 
 /* receive: 24 kHz I/Q in, 16 kHz speech out */
-int m = escher_rx(e, iq, 1440, speech_out);
+int m = EscherRx(e, iq, 1440, speech_out);
 ```
 
 Compile `src/escher.c` with `-O3 -ffast-math` and `include/` on the include path, and
