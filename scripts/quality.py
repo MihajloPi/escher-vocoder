@@ -4,7 +4,7 @@
 Speech quality against signal strength, for Escher and ordinary FM, and the
 transmitted spectrum. Needs numpy, scipy, pesq and matplotlib.
 
-Usage: python -B tools/quality.py WEIGHTS.bin OUT_DIR VOICE.wav...
+Usage: python -B scripts/quality.py WEIGHTS.bin OUT_DIR VOICE.wav...
 """
 
 import ctypes

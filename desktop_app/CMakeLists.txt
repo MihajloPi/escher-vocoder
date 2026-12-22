@@ -39,7 +39,7 @@ target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
 set(SOURCES main.cpp engine.cpp engine.h ring.h platform.cpp platform.h audio.h audio_files.cpp)
 set(FONTS ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf ${imgui_SOURCE_DIR}/misc/fonts/Cousine-Regular.ttf)
-file(GLOB VOICES ${PROJECT_SOURCE_DIR}/app/voices/*.wav)
+file(GLOB VOICES ${CMAKE_CURRENT_SOURCE_DIR}/voices/*.wav)
 set(RESOURCES ${ESCHER_WEIGHTS} ${FONTS} ${VOICES})
 
 if(WIN32)

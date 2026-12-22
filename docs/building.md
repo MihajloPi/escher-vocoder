@@ -44,6 +44,9 @@ The build type is Release unless you choose another (`-DCMAKE_BUILD_TYPE=Debug`,
 optimisation and fast maths in every configuration, because the networks are
 several times slower without it; only your own code is affected by Debug.
 
+Only the command-line tool, without CMake: `make` builds `build/escher` with the
+system's C compiler (the same program CMake builds; whichever ran last is there).
+
 `ctest` runs the self-test: 10 seconds of a voice through the transmitter, a
 simulated link at 43 dB-Hz and the receiver, with no window and no sound card. It
 passes if the receiver locks, reads the callsign and grid that were sent, and gives
@@ -81,7 +84,7 @@ cmake --build build
 
 The desktop app is a Windows program: it opens no console. `--selftest` and `--help`
 still print when run from a terminal. Its icon, version information and manifest (UTF-8
-file names, sharp text on high-DPI screens) come from `desktop/escher.rc`.
+file names, sharp text on high-DPI screens) come from `desktop_app/escher.rc`.
 
 ## macOS
 
@@ -96,7 +99,7 @@ open build/EscherDesktop.app
 ```
 
 The app bundle gets its icon (made from `docs/icon.png` with `sips` and `iconutil`),
-its `Info.plist` (from `desktop/Info.plist.in`, with the microphone permission text),
+its `Info.plist` (from `desktop_app/Info.plist.in`, with the microphone permission text),
 the weights, fonts and voices in `Contents/Resources`. On Apple Silicon the linker
 signs it ad hoc, which is enough to run it on the computer that built it. To give it to others,
 sign it with your Developer ID and notarize it. `-G Xcode` makes an Xcode project.
@@ -251,7 +254,7 @@ cmake -B build -DFETCHCONTENT_SOURCE_DIR_GLFW=/src/glfw-3.4 \
                -DFETCHCONTENT_SOURCE_DIR_MINIAUDIO=/src/miniaudio-0.11.21
 ```
 
-The URLs are in `desktop/CMakeLists.txt`. After the first configure the copies in
+The URLs are in `desktop_app/CMakeLists.txt`. After the first configure the copies in
 `build/_deps` are used; `-DFETCHCONTENT_FULLY_DISCONNECTED=ON` makes sure nothing is
 fetched again.
 
@@ -269,13 +272,13 @@ CMake, and other languages: [library.md](library.md).
 
 ## The Mac app
 
-The SwiftUI app in `app/` is built by its own script, which builds the library with
+The SwiftUI app in `desktop_app/macos/` is built by its own script, which builds the library with
 CMake (library only: nothing is downloaded) and then the app with `swiftc`:
 
 ```sh
-app/build.sh weights/escher.bin             # -> build/Escher.app
-app/build.sh weights/escher.bin my.wav      # with my.wav as "Sample"
-app/build.sh                                # again, with the weights of the last build
+desktop_app/macos/build.sh weights/escher.bin             # -> build/Escher.app
+desktop_app/macos/build.sh weights/escher.bin my.wav      # with my.wav as "Sample"
+desktop_app/macos/build.sh                                # again, with the weights of the last build
 ```
 
 It needs Xcode's command-line tools and CMake, and runs on macOS 13 or later.
@@ -290,24 +293,24 @@ its own: unpack that to get the files named above.
 
 ## Python tools
 
-The scripts in `tools/` made the numbers, graphs and samples in the README. They load
+The scripts in `scripts/` made the numbers, graphs and samples in the README. They load
 the C library through `ctypes`, compiling it themselves with `cc` (so they need a C
 compiler called `cc` on the path: Linux and macOS as they come; on Windows, MSYS2 or
 WSL). Run them from the top folder of the repository.
 
 | Script | Makes | Needs |
 |---|---|---|
-| `tools/make_demo.py OUT_DIR WEIGHTS CN0 VOICE.wav...` | for each voice: the original, ordinary FM and Escher at CN0 dB-Hz, lined up, as WAV; PESQ of each if `pesq` is installed | numpy; pesq optional |
-| `tools/quality.py WEIGHTS OUT_DIR VOICE.wav...` | PESQ against signal strength for Escher (I/Q and FM radio audio) and FM (5 and 2.5 kHz): `quality.json`, `quality.png`, and the transmitted spectrum `spectrum.png`, with bandwidth and adjacent channel power printed | numpy, scipy, pesq, matplotlib |
-| `tools/gain.py OUT_DIR VOICE.wav...` | how many dB Escher gains over FM: narrowband PESQ and STOI against strength, and the strength each needs for the same score; `gain.json` | numpy, scipy, pesq |
-| `tools/icon.py OUT.png` | the icon | numpy, Pillow |
+| `scripts/make_demo.py OUT_DIR WEIGHTS CN0 VOICE.wav...` | for each voice: the original, ordinary FM and Escher at CN0 dB-Hz, lined up, as WAV; PESQ of each if `pesq` is installed | numpy; pesq optional |
+| `scripts/quality.py WEIGHTS OUT_DIR VOICE.wav...` | PESQ against signal strength for Escher (I/Q and FM radio audio) and FM (5 and 2.5 kHz): `quality.json`, `quality.png`, and the transmitted spectrum `spectrum.png`, with bandwidth and adjacent channel power printed | numpy, scipy, pesq, matplotlib |
+| `scripts/gain.py OUT_DIR VOICE.wav...` | how many dB Escher gains over FM: narrowband PESQ and STOI against strength, and the strength each needs for the same score; `gain.json` | numpy, scipy, pesq |
+| `scripts/icon.py OUT.png` | the icon | numpy, Pillow |
 
-The voices must be 16 kHz mono 16-bit WAV, like those in `app/voices`. For example:
+The voices must be 16 kHz mono 16-bit WAV, like those in `desktop_app/voices`. For example:
 
 ```sh
 python -m pip install numpy scipy pesq matplotlib
-python -B tools/make_demo.py samples weights/escher.bin 37 app/voices/*.wav
-python -B tools/quality.py weights/escher.bin samples app/voices/*.wav
+python -B scripts/make_demo.py samples weights/escher.bin 37 desktop_app/voices/*.wav
+python -B scripts/quality.py weights/escher.bin samples desktop_app/voices/*.wav
 ```
 
 `quality.py` and `gain.py` run every voice at every level, eight at a time; with the

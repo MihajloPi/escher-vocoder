@@ -54,8 +54,8 @@ signal). The FM has the usual 5 kHz deviation.
 | Japanese woman, 34 dB-Hz | | [WAV](docs/audio/japanese_woman_34dB_fm.wav) | [WAV](docs/audio/japanese_woman_34dB_escher.wav) |
 
 Neither voice was used in training. The radio link is simulated; the codec is the
-C library in this repository. Sources: [app/voices](app/voices/README.md).
-The samples are made by `tools/make_demo.py` ([building.md](docs/building.md#python-tools)).
+C library in this repository. Sources: [desktop_desktop_app/voices](desktop_desktop_app/voices/README.md).
+The samples are made by `scripts/make_demo.py` ([building.md](docs/building.md#python-tools)).
 
 ## What it does
 
@@ -205,7 +205,7 @@ int m = EscherRx(e, iq, 1440, out);                      /* 0 while there is no 
 EscherClose(e);
 ```
 
-Compile `c/escher.c` with `-O3 -ffast-math` and link the maths library, or link
+Compile `src/escher.c` with `-O3 -ffast-math` and link the maths library, or link
 `escher::escher` from CMake (`add_subdirectory`, FetchContent or
 `find_package(escher)`); pkg-config, Visual Studio, C++ and Python are in
 [docs/library.md](docs/library.md). The full guide to the API, with buffers, threads,
@@ -262,16 +262,18 @@ say nothing about who can talk to whom.
 
 | Path | What |
 |---|---|
-| `c/escher.h`, `c/escher.c` | the library; `escher.c` includes `rx.inc` (receiver), `audio.inc` (receiver for FM radio audio) and `ident.inc` (callsign) |
-| `c/escher_cli.c` | the command-line tool |
-| `c/radiosim.h`, `c/radiosim.c` | a simulated VHF/UHF link and ordinary FM voice, for tests; not part of the library |
+| `include/escher.h`, `src/escher.c` | the library; `escher.c` includes `rx.inc` (receiver), `audio.inc` (receiver for FM radio audio) and `ident.inc` (callsign) |
+| `src/escher_cli.c` | the command-line tool |
+| `include/radiosim.h`, `src/radiosim.c` | a simulated VHF/UHF link and ordinary FM voice, for tests; not part of the library |
 | `weights/escher.bin` | the trained networks, 8-bit |
 | `CMakeLists.txt`, `cmake/` | builds all of it; the CMake package and pkg-config file for installing the library |
-| `desktop/` | the desktop app for Windows, macOS and Linux (C++, Dear ImGui, miniaudio) |
-| `app/` | the Mac app (SwiftUI), and the voices that both apps play |
+| `Makefile` | builds the command-line tool with `make`, without CMake |
+| `desktop_app/` | the desktop app for Windows, macOS and Linux (C++, Dear ImGui, miniaudio) |
+| `desktop_app/macos/` | the Mac app (SwiftUI) |
+| `desktop_app/voices/` | the voices that both apps play |
 | `docs/` | the guides above, and the pictures, video and samples on this page |
-| `tools/make_demo.py`, `tools/quality.py` | make the samples, numbers and graphs on this page |
-| `tools/gain.py` | measures the gain over ordinary FM in dB |
+| `scripts/make_demo.py`, `scripts/quality.py` | make the samples, numbers and graphs on this page |
+| `scripts/gain.py` | measures the gain over ordinary FM in dB |
 
 The training code is not included. Nothing here needs it: the C library and the
 weights are all it takes to send and receive.
@@ -327,5 +329,5 @@ Roboto and Cousine fonts that come with Dear ImGui (Apache 2.0).
 ## License
 
 The code and the weights are MIT, see [LICENSE](LICENSE). The voice recordings in
-`app/voices` and `docs`, also inside the video, are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); who made them and what was
-changed is in [app/voices](app/voices/README.md).
+`desktop_app/voices` and `docs`, also inside the video, are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); who made them and what was
+changed is in [desktop_desktop_app/voices](desktop_desktop_app/voices/README.md).

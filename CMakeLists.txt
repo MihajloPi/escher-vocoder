@@ -53,10 +53,10 @@ set(ESCHER_WEIGHTS_FILE ${ESCHER_WEIGHTS} CACHE INTERNAL "Escher's weights file"
 
 # ---------------------------------------------------------------- library
 # Only escher.c is compiled; it includes rx.inc, audio.inc and ident.inc.
-set(ESCHER_SOURCES c/escher.c)
-set(ESCHER_INCS c/escher.h c/rx.inc c/audio.inc c/ident.inc)
-set_source_files_properties(c/escher.c PROPERTIES OBJECT_DEPENDS
-    "${PROJECT_SOURCE_DIR}/c/rx.inc;${PROJECT_SOURCE_DIR}/c/audio.inc;${PROJECT_SOURCE_DIR}/c/ident.inc")
+set(ESCHER_SOURCES src/escher.c)
+set(ESCHER_INCS include/escher.h src/rx.inc src/audio.inc src/ident.inc)
+set_source_files_properties(src/escher.c PROPERTIES OBJECT_DEPENDS
+    "${PROJECT_SOURCE_DIR}/src/rx.inc;${PROJECT_SOURCE_DIR}/src/audio.inc;${PROJECT_SOURCE_DIR}/src/ident.inc")
 
 # The networks are several times slower without optimisation, so the library
 # is always built optimised, in Debug builds too.
@@ -86,27 +86,27 @@ function(escher_link_math target scope)
     endif()
 endfunction()
 
-set(ESCHER_INCLUDE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/c> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+set(ESCHER_INCLUDE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 
 add_library(escher STATIC ${ESCHER_SOURCES} ${ESCHER_INCS})
 add_library(escher::escher ALIAS escher)
 target_include_directories(escher PUBLIC ${ESCHER_INCLUDE})
-set_target_properties(escher PROPERTIES PUBLIC_HEADER c/escher.h POSITION_INDEPENDENT_CODE ON)
+set_target_properties(escher PROPERTIES PUBLIC_HEADER include/escher.h POSITION_INDEPENDENT_CODE ON)
 escher_optimise(escher)
 escher_link_math(escher PUBLIC)
 
 # The simulated radio link and ordinary FM, for the desktop app and the tools.
-add_library(radiosim STATIC c/radiosim.c c/radiosim.h)
+add_library(radiosim STATIC src/radiosim.c include/radiosim.h)
 add_library(escher::radiosim ALIAS radiosim)
 target_include_directories(radiosim PUBLIC ${ESCHER_INCLUDE})
-set_target_properties(radiosim PROPERTIES PUBLIC_HEADER c/radiosim.h POSITION_INDEPENDENT_CODE ON)
+set_target_properties(radiosim PROPERTIES PUBLIC_HEADER include/radiosim.h POSITION_INDEPENDENT_CODE ON)
 escher_optimise(radiosim)
 escher_link_math(radiosim PUBLIC)
 
 if(ESCHER_SHARED)
     # One shared library with both, for other languages (Python's ctypes and the
-    # like) and for tools/make_demo.py and tools/quality.py.
-    add_library(escher_shared SHARED c/escher.c c/radiosim.c)
+    # like) and for scripts/make_demo.py and scripts/quality.py.
+    add_library(escher_shared SHARED src/escher.c src/radiosim.c)
     add_library(escher::escher_sim ALIAS escher_shared)
     target_include_directories(escher_shared PUBLIC ${ESCHER_INCLUDE})
     set_target_properties(escher_shared PROPERTIES OUTPUT_NAME escher_sim EXPORT_NAME escher_sim
@@ -157,7 +157,7 @@ endif()
 
 # --------------------------------------------------------------------- CLI
 if(ESCHER_BUILD_CLI)
-    add_executable(escher_cli c/escher_cli.c)
+    add_executable(escher_cli src/escher_cli.c)
     set_target_properties(escher_cli PROPERTIES OUTPUT_NAME escher)
     escher_optimise(escher_cli)
     target_link_libraries(escher_cli PRIVATE escher)
@@ -166,7 +166,7 @@ endif()
 
 # ----------------------------------------------------------------- desktop
 if(ESCHER_BUILD_DESKTOP)
-    add_subdirectory(desktop)
+    add_subdirectory(desktop_app)
 endif()
 
 if(ESCHER_TOP)

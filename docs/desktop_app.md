@@ -254,7 +254,7 @@ The app looks for its files in these folders, in order, and takes the first it f
 | `sample.wav` | optional; first in the list as "Sample" |
 | `Roboto-Medium.ttf`, `Cousine-Regular.ttf` | the fonts; without them it falls back to Dear ImGui's built-in font |
 
-To add a voice for good, put a WAV file into `app/voices` and build again (or into
+To add a voice for good, put a WAV file into `desktop_app/voices` and build again (or into
 `voices` next to the program). Underscores in the file name become spaces in the list.
 
 ## Troubleshooting
@@ -273,7 +273,7 @@ To add a voice for good, put a WAV file into `app/voices` and build again (or in
 
 ## The Mac app
 
-`app/` holds the original Mac app, written in SwiftUI with AVAudioEngine:
-`app/build.sh weights/escher.bin` builds `build/Escher.app`. It has the same
+`desktop_app/macos/` holds the original Mac app, written in SwiftUI with AVAudioEngine:
+`desktop_app/macos/build.sh weights/escher.bin` builds `build/Escher.app`. It has the same
 controls and does the same, in a fixed native window. The desktop app is its port to
-all three systems; `desktop/engine.cpp` follows `app/Engine.swift` step by step.
+all three systems; `desktop_app/engine.cpp` follows `desktop_app/macos/Engine.swift` step by step.

@@ -1,6 +1,6 @@
 // Escher desktop: the audio engine. Speech -> Escher transmitter -> simulated
 // radio link -> Escher receiver -> speaker, all in real time. The same as
-// app/Engine.swift in the Mac app.
+// desktop_app/macos/Engine.swift in the Mac app.
 #ifndef ESCHER_DESKTOP_ENGINE_H_
 #define ESCHER_DESKTOP_ENGINE_H_
 #include <atomic>

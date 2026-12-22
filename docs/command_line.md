@@ -2,7 +2,7 @@
 
 `escher` runs the transmitter and the receiver on files: the shortest way to try
 Escher on your own recordings, to process an SDR recording, or to script tests.
-Its source, `c/escher_cli.c`, is also the shortest example of the library in use.
+Its source, `src/escher_cli.c`, is also the shortest example of the library in use.
 
 - [Build](#build)
 - [Commands](#commands)
@@ -148,8 +148,8 @@ ffmpeg -f f32le -ar 16000 -ac 1 -i heard.f32 heard.wav
 
 Try 43 (good), 37 (the demo on the README), 34 and 31 dB-Hz (rough). In a 12.5 kHz
 channel the SNR is 41 dB lower: 37 dB-Hz is −4 dB. For fading, impulse noise and
-ordinary FM to compare with, use the simulation in `c/radiosim.h` (as
-`tools/make_demo.py` does) or the desktop app.
+ordinary FM to compare with, use the simulation in `include/radiosim.h` (as
+`scripts/make_demo.py` does) or the desktop app.
 
 ## From an SDR recording
 

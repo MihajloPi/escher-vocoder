@@ -30,8 +30,8 @@ and receive loops, is in [using_escher.md](using_escher.md).
 
 | | |
 |---|---|
-| Source | `c/escher.c` (it includes `c/rx.inc`, `c/audio.inc`, `c/ident.inc`) |
-| Header | `c/escher.h`: plain C, usable from C++ as it is |
+| Source | `src/escher.c` (it includes `src/rx.inc`, `src/audio.inc`, `src/ident.inc`) |
+| Header | `include/escher.h`: plain C, usable from C++ as it is |
 | Language | C99 |
 | Depends on | the C library and its maths library (`-lm`), nothing else |
 | Weights | `weights/escher.bin`, 16.9 MB, loaded by `EscherOpen` at run time |
@@ -41,7 +41,7 @@ and receive loops, is in [using_escher.md](using_escher.md).
 | Machines | any with little-endian floats (x86, x86-64, ARM, ARM64), as the weights are read as they are stored. Windows, macOS and Linux are built and tested by the CI |
 | Licence | MIT, the weights included ([LICENSE](../LICENSE)) |
 
-Alongside, and not part of the library: `c/radiosim.c` and `c/radiosim.h`, the
+Alongside, and not part of the library: `src/radiosim.c` and `include/radiosim.h`, the
 simulated radio link and ordinary FM that the desktop app and the tools use. Take it
 if you want to test your program against fading, noise and mistuning.
 
@@ -329,15 +329,15 @@ Compile `escher.c` with the flags it needs, your own code with yours, and link:
 
 ```sh
 # GCC or Clang
-cc -O3 -ffast-math -std=c99 -c escher-vocoder/c/escher.c -o escher.o
-cc -O2 -Iescher-vocoder/c hello_escher.c escher.o -lm -o hello_escher
+cc -O3 -ffast-math -std=c99 -Iescher-vocoder/include -c escher-vocoder/src/escher.c -o escher.o
+cc -O2 -Iescher-vocoder/include hello_escher.c escher.o -lm -o hello_escher
 ./hello_escher escher-vocoder/weights/escher.bin
 ```
 
 ```bat
 rem Visual Studio (Developer Command Prompt)
-cl /nologo /O2 /fp:fast /Drestrict=__restrict /D_CRT_SECURE_NO_WARNINGS /c escher-vocoder\c\escher.c
-cl /nologo /O2 /Iescher-vocoder\c hello_escher.c escher.obj
+cl /nologo /O2 /fp:fast /Drestrict=__restrict /D_CRT_SECURE_NO_WARNINGS /Iescher-vocoder\include /c escher-vocoder\src\escher.c
+cl /nologo /O2 /Iescher-vocoder\include hello_escher.c escher.obj
 hello_escher escher-vocoder\weights\escher.bin
 ```
 
@@ -357,9 +357,9 @@ be anywhere on the include path.
 
 To add Escher to an existing `.vcxproj` without CMake:
 
-1. Add `c\escher.c` and `c\escher.h` to the project (the `.inc` files stay next to
-   `escher.c`, they need not be in the project).
-2. Add the `c` folder to *C/C++ → General → Additional Include Directories*.
+1. Add `src\escher.c` and `include\escher.h` to the project (the `.inc` files stay
+   next to `escher.c`, they need not be in the project).
+2. Add the `include` folder to *C/C++ → General → Additional Include Directories*.
 3. Right-click `escher.c` → *Properties*, *All Configurations*, and set for this file:
    - *C/C++ → Optimization → Optimization*: **Maximum Optimization (Favor Speed) (/O2)**
    - *C/C++ → Code Generation → Floating Point Model*: **Fast (/fp:fast)**
@@ -393,7 +393,7 @@ int main(int, char **argv) {
 ```
 
 The functions throw nothing and keep no hidden global state beyond what the
-[rules](using_escher.md#rules) describe. The desktop app (`desktop/engine.cpp`) is a
+[rules](using_escher.md#rules) describe. The desktop app (`desktop_app/engine.cpp`) is a
 complete C++ example with a transmitter, a receiver and audio on separate threads.
 
 ## The shared library, for other languages
@@ -543,7 +543,7 @@ esc.close()
 ```
 
 ```sh
-python demo.py build/libescher_sim.so weights/escher.bin app/voices/2_Polish_man.wav
+python demo.py build/libescher_sim.so weights/escher.bin desktop_app/voices/2_Polish_man.wav
 # 12.8 s of speech, 37.0 dB-Hz, W1AW FN31
 ```
 
@@ -568,7 +568,7 @@ same file.
 `EscherOpen` opens the path with `fopen`. On Windows `fopen` takes the system's
 ANSI code page, not UTF-8, so a path with characters outside it fails, unless the
 program declares UTF-8 as its code page in its manifest (as the desktop app does,
-in `desktop/escher.manifest`), or you give a short or ASCII-only path.
+in `desktop_app/escher.manifest`), or you give a short or ASCII-only path.
 
 `EscherOpen` returns NULL if the file cannot be opened, is not an Escher weights file
 of this version, is cut short, or memory runs out. It does not say which; check the

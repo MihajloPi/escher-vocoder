@@ -5,14 +5,14 @@ Narrowband PESQ (so that FM is not marked down for its 3 kHz audio) and STOI
 against signal strength, and the strength each needs for the same score. Run
 from the top folder. Needs numpy, scipy and pesq.
 
-Usage: python -B tools/gain.py OUT_DIR VOICE.wav...
+Usage: python -B scripts/gain.py OUT_DIR VOICE.wav...
 """
 
 import json
 import multiprocessing
 import sys
 
-sys.path.insert(0, "tools")
+sys.path.insert(0, "scripts")
 
 # pylint: disable=wrong-import-position
 import numpy as np

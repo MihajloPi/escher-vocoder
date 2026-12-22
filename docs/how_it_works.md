@@ -6,8 +6,8 @@ to *use* Escher (for that, see [using_escher.md](using_escher.md)), but it expla
 why the rules there are what they are, and what the receiver is doing when it says
 `LOCKED`.
 
-Source files: `c/escher.c` (networks, transmitter, open and close), `c/rx.inc`
-(receiver), `c/audio.inc` (receiver for an FM radio's audio), `c/ident.inc`
+Source files: `src/escher.c` (networks, transmitter, open and close), `src/rx.inc`
+(receiver), `src/audio.inc` (receiver for an FM radio's audio), `src/ident.inc`
 (callsign and grid).
 
 - [The idea](#the-idea)

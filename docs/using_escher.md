@@ -1,6 +1,6 @@
 # Using Escher in your own program
 
-Everything is in `c/escher.h`: one opaque handle, a transmitter, a receiver and
+Everything is in `include/escher.h`: one opaque handle, a transmitter, a receiver and
 their status. This guide covers adding the library to a program (in more ways, with
 complete build files, in [library.md](library.md)), every function,
 the rules for threads and memory, complete transmit and receive loops, real-time
@@ -51,11 +51,11 @@ EscherClose(e);
 
 ### The files
 
-Add `c/escher.c`, `c/escher.h`, `c/rx.inc`, `c/audio.inc` and `c/ident.inc`. Only
+Add `src/escher.c`, `include/escher.h`, `src/rx.inc`, `src/audio.inc` and `src/ident.inc`. Only
 `escher.c` is compiled; it includes the three `.inc` files. Nothing else is needed:
 plain C99 and the C maths library. A C++ program can include `escher.h` as it is.
 
-`c/radiosim.c` and `c/radiosim.h` (a simulated radio link and ordinary FM) are not
+`src/radiosim.c` and `include/radiosim.h` (a simulated radio link and ordinary FM) are not
 part of the library. Add them only if you want to simulate.
 
 ### Compiler flags
@@ -255,7 +255,7 @@ received; the code now calls it for received frames only. `NULL` as `fn` turns i
 - **16 kHz, mono, float within ±1.** Resample from 48 or 44.1 kHz with a proper
   resampler (one with a low-pass filter); do not drop samples.
 - **Level.** The transmitted power does not depend on it, but the encoder works on
-  log spectra and was trained on speech at normal levels. The voices in `app/voices`
+  log spectra and was trained on speech at normal levels. The voices in `desktop_app/voices`
   are at about −28 dBFS rms with peaks near −10 dBFS; speech in that region is safe.
   Do not let it clip.
 - **No processing.** No pre-emphasis, compressor, limiter or tone controls: the
@@ -387,7 +387,7 @@ tuned to the signal:
 - resampled to 24 kHz mono (from 48 kHz, 2:1 with a low-pass).
 
 It needs about 6 dB more signal than I/Q, more in fading, and has only been tested
-with simulated radios (`FmRadioRx` in `c/radiosim.c` is the radio it was tested
+with simulated radios (`FmRadioRx` in `src/radiosim.c` is the radio it was tested
 with: 12 kHz channel filter, discriminator, de-emphasis, 300 Hz low cut, 3 kHz high cut).
 The status has no frequency offset and only a rough `cn0_db`.
 
@@ -395,7 +395,7 @@ The status has no frequency offset and only a rough `cn0_db`.
 
 A live program has three clocks: the sound card or SDR delivering samples, Escher
 working in lumps, and the loudspeaker taking samples. The desktop app
-(`desktop/engine.cpp`) is a complete example; the Mac app (`app/Engine.swift`) does
+(`desktop_app/engine.cpp`) is a complete example; the Mac app (`desktop_app/macos/Engine.swift`) does
 the same in Swift. The pattern:
 
 ```
@@ -405,7 +405,7 @@ audio input callback ──► ring buffer ──► worker thread ──► rin
 ```
 
 - **Rings, not locks, between the audio threads and the worker.** A ring with one
-  writer and one reader and atomic indices (`desktop/ring.h`) never makes the audio
+  writer and one reader and atomic indices (`desktop_app/ring.h`) never makes the audio
   thread wait.
 - **Keep speech queued ahead of the loudspeaker.** The receiver hands over 60 ms at
   a time, sometimes 120 ms at once, and a step can take longer than usual. Start
@@ -427,7 +427,7 @@ AMD Ryzen 5 2600 (2018) 4.5 / 11 times. The receiver's slowest single step was 3
 
 ## Tests and measurements
 
-- **Simulate** with `c/radiosim.h`: `RadioSimRun` adds noise at a given C/N0,
+- **Simulate** with `include/radiosim.h`: `RadioSimRun` adds noise at a given C/N0,
   mistuning, Rayleigh fading, slow level changes, dropouts and impulse noise to I/Q
   of level 1; `FmVoiceTx`/`FmVoiceRx` are ordinary FM voice for comparison;
   `FmRadioRx` is an FM radio's loudspeaker output. Two `RadioSim` opened with the
@@ -440,7 +440,7 @@ AMD Ryzen 5 2600 (2018) 4.5 / 11 times. The receiver's slowest single step was 3
   transmitter, the simulated link and the receiver and checks lock, callsign and
   speech level. The settings come from the `ESCHER_*` environment variables
   ([desktop_app.md](desktop_app.md#command-line-and-environment)).
-- `tools/quality.py` and `tools/gain.py` measure speech quality (PESQ, STOI) against
+- `scripts/quality.py` and `scripts/gain.py` measure speech quality (PESQ, STOI) against
   signal strength ([building.md](building.md#python-tools)).
 
 ## Troubleshooting

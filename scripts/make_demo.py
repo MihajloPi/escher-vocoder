@@ -4,7 +4,7 @@
 For each voice: the original, ordinary FM (5 kHz deviation) and Escher, at the
 same transmitter power and the same noise. Uses the C library only.
 
-Usage: python -B tools/make_demo.py OUT_DIR WEIGHTS.bin CN0 VOICE.wav...
+Usage: python -B scripts/make_demo.py OUT_DIR WEIGHTS.bin CN0 VOICE.wav...
 """
 
 import ctypes
@@ -44,9 +44,10 @@ def load_library():
     """
     so = os.path.join(tempfile.mkdtemp(), "e.so")
     subprocess.run([
-        "cc", "-O3", "-ffast-math", "-shared", "-fPIC", "-o", so,
-        os.path.join(ROOT, "c", "escher.c"),
-        os.path.join(ROOT, "c", "radiosim.c"), "-lm"
+        "cc", "-O3", "-ffast-math", "-shared", "-fPIC", "-I",
+        os.path.join(ROOT, "include"), "-o", so,
+        os.path.join(ROOT, "src", "escher.c"),
+        os.path.join(ROOT, "src", "radiosim.c"), "-lm"
     ],
                    check=True)
     lib = ctypes.CDLL(so)

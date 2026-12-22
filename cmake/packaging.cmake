@@ -56,8 +56,8 @@ if(WIN32)
 
     set(CPACK_NSIS_PACKAGE_NAME "Escher ${PROJECT_VERSION}")
     set(CPACK_NSIS_DISPLAY_NAME "Escher ${PROJECT_VERSION}")
-    set(CPACK_NSIS_MUI_ICON ${PROJECT_SOURCE_DIR}/desktop/escher.ico)
-    set(CPACK_NSIS_MUI_UNIICON ${PROJECT_SOURCE_DIR}/desktop/escher.ico)
+    set(CPACK_NSIS_MUI_ICON ${PROJECT_SOURCE_DIR}/desktop_app/escher.ico)
+    set(CPACK_NSIS_MUI_UNIICON ${PROJECT_SOURCE_DIR}/desktop_app/escher.ico)
     set(CPACK_NSIS_INSTALLED_ICON_NAME "bin\\\\escher-desktop.exe")   # the icon in Apps & features
     set(CPACK_NSIS_EXECUTABLES_DIRECTORY bin)
     set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)   # a new version replaces the old one
