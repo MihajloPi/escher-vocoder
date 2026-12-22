@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the Escher icon: an FM wave. Its height never changes, only its spacing,
 as in the signal Escher sends. Needs numpy and Pillow.
-usage: python tools/icon.py OUT.png"""
+usage: python scripts/icon.py OUT.png"""
 import sys
 import numpy as np
 from PIL import Image, ImageDraw

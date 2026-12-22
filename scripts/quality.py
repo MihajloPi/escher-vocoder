@@ -2,7 +2,7 @@
 """The README's numbers and graphs, from the C library and its weights: speech
 quality against signal strength, for Escher and ordinary FM, and the
 transmitted spectrum. Needs numpy, scipy, pesq and matplotlib.
-usage: python -B tools/quality.py WEIGHTS.bin OUT_DIR VOICE.wav..."""
+usage: python -B scripts/quality.py WEIGHTS.bin OUT_DIR VOICE.wav..."""
 import ctypes as C, json, sys
 from multiprocessing import Pool
 import numpy as np

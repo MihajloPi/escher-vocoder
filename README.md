@@ -131,14 +131,15 @@ int n = escher_tx(e, speech, 480, deviation);
 int m = escher_rx(e, iq, 1440, speech_out);
 ```
 
-Compile `c/escher.c` with `-O3 -ffast-math` and link the maths library. See
+Compile `src/escher.c` with `-O3 -ffast-math` and `include/` on the include path, and
+link the maths library. See
 [docs/using_escher.md](docs/using_escher.md) for buffers, threads, sample rates
 and how to drive an FM transmitter.
 
 On files, from the command line:
 
 ```
-make -C c
+make
 build/escher tx weights/escher.bin speech.f32 deviation.f32 W1AW FN31
 build/escher rx weights/escher.bin iq.f32 speech.f32
 build/escher rxaudio weights/escher.bin audio.f32 speech.f32
@@ -180,12 +181,15 @@ breaks compatibility gets a new signal number.
 
 | Path | What |
 |---|---|
-| `c/` | the library (`escher.h`, `escher.c`), a command-line tool, a simulated radio link |
+| `include/escher.h` | the library's header: all a program includes |
+| `src/` | the library: `escher.c`, which includes `rx.inc`, `audio.inc` and `ident.inc` |
+| `cli/` | the command-line tool (`make` builds it as `build/escher`) |
+| `sim/` | a simulated radio link and ordinary FM, for tests and the apps |
 | `weights/escher.bin` | the trained networks, 8-bit |
 | `app/` | the Mac app |
 | `docs/using_escher.md` | how to put Escher in your own program |
-| `tools/quality.py`, `tools/make_demo.py` | make the graphs, numbers and samples on this page |
-| `tools/gain.py` | measures the gain over ordinary FM in dB |
+| `scripts/quality.py`, `scripts/make_demo.py` | make the graphs, numbers and samples on this page |
+| `scripts/gain.py` | measures the gain over ordinary FM in dB |
 
 The training code is not included. Nothing here needs it: the C library and the weights
 are all it takes to send and receive.

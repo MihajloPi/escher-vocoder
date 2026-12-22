@@ -1,12 +1,13 @@
 # Using Escher in your own program
 
-Everything is in `c/escher.h`. Speech is 16 kHz mono float within +/-1, the radio
+Everything is in `include/escher.h`. Speech is 16 kHz mono float within +/-1, the radio
 side runs at 24,000 samples a second.
 
 ## Adding it
 
-- Add `c/escher.c`, `c/escher.h`, `c/rx.inc`, `c/audio.inc` and `c/ident.inc`. Only
-  `escher.c` is compiled; it includes the `.inc` files.
+- Add `src/escher.c`, `src/rx.inc`, `src/audio.inc`, `src/ident.inc` and
+  `include/escher.h`, with `include/` on the include path. Only `escher.c` is
+  compiled; it includes the `.inc` files next to it.
 - Compile with `-O3 -ffast-math`, in debug builds too: without optimisation it
   is several times slower.
 - Ship `weights/escher.bin` with your program and give its path to `escher_open`,
@@ -77,7 +78,7 @@ I/Q), tuning error, how clean the voice values are, and the callsign and grid.
 
 ## Examples
 
-- `c/escher_cli.c`: files in, files out. The shortest example.
+- `cli/escher_cli.c`: files in, files out. The shortest example.
 - `app/Engine.swift`: live audio, the queue ahead of the speaker, status.
 
 ## On the air
