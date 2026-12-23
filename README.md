@@ -203,7 +203,8 @@ at about 50 times real time and transmits at about 350 times, with 21 MB.
 
 **Mac app:** `app/build.sh weights/escher.bin` builds `build/Escher.app`.
 It sends your voice or a recording through a simulated radio link, next to
-ordinary FM, with sliders for signal strength, tuning and fading.
+ordinary FM, with sliders for signal strength, tuning and fading, and switches
+for Escher or Escher Lite at each end.
 
 ## Weights and compatibility
 

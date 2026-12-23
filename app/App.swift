@@ -141,6 +141,14 @@ struct ContentView: View {
                 Panel(title: "Listen to") {
                     Picker("Listen to", selection: $e.c.listen) { ForEach(Listen.allCases, id: \.self) { Text($0.label).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden()
+                    if e.hasLite {
+                        HStack {
+                            Text("Transmit").frame(width: 60, alignment: .leading)
+                            Picker("Transmit", selection: $e.c.txLite) { Text("Escher").tag(false); Text("Lite").tag(true) }.pickerStyle(.segmented).labelsHidden()
+                            Text("Receive").frame(width: 56, alignment: .leading).padding(.leading, 8)
+                            Picker("Receive", selection: $e.c.rxLite) { Text("Escher").tag(false); Text("Lite").tag(true) }.pickerStyle(.segmented).labelsHidden()
+                        }.help("The networks that make the signal and the ones that turn it back into speech: the full ones or Escher Lite's. Every pairing works.")
+                    }
                     HStack {
                         Button(e.running ? "Stop" : "Start") { e.running ? e.stop() : e.start() }.keyboardShortcut(.space, modifiers: [])
                         Toggle("Microphone", isOn: $e.useMic).help("Use headphones, or the sound goes round in circles")
@@ -155,7 +163,7 @@ struct ContentView: View {
                     }
                     if e.badID { Text("That callsign or grid cannot be sent: nothing is sent beside the voice.").foregroundColor(eRed).font(.caption) }
                     if let err = e.error { Text(err).foregroundColor(eRed).font(.caption) }
-                }.frame(height: 174)
+                }.frame(height: e.hasLite ? 206 : 174)
             }.frame(width: 470)
         }
         .padding(8)

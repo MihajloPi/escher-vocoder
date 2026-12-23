@@ -1,5 +1,6 @@
 // Escher test app: audio engine. Speech -> Escher transmitter -> simulated
-// radio link -> Escher receiver -> speaker, all in real time.
+// radio link -> Escher receiver -> speaker, all in real time. Transmitter and
+// receiver each use the full networks or Escher Lite's: any pairing works.
 import AVFoundation
 import CEscher
 import SwiftUI
@@ -38,6 +39,7 @@ struct Controls: Equatable {
     var cn0 = 43.0, tuning = 0.0, fading = Fading.none, hills = false, gaps = false, pass = false, noise = Noise.plain
     var speaker = false                           // receive from an FM radio's loudspeaker, not from I/Q
     var listen = Listen.escher, call = "W1AW", grid = "FN31PR"
+    var txLite = false, rxLite = false            // Escher Lite's networks to transmit, to receive
 }
 
 final class Engine: ObservableObject {
@@ -59,7 +61,8 @@ final class Engine: ObservableObject {
     @Published var waterfall: [[Float]] = []      // newest last
     @Published var error: String?
 
-    private var codec: OpaquePointer?
+    private var codec: OpaquePointer?, lite: OpaquePointer?     // the full networks; Escher Lite's, if the app has them
+    var hasLite: Bool { lite != nil }
     private var link: OpaquePointer?, linkFM: OpaquePointer?
     private var passTime = 0.0
     private var fm: OpaquePointer?, monitor: OpaquePointer?, radio: OpaquePointer?
@@ -78,6 +81,7 @@ final class Engine: ObservableObject {
             return
         }
         codec = e
+        if let w = Bundle.main.path(forResource: "escher_lite", ofType: "bin") { lite = escher_open(w) }
         link = radiosim_open(1); linkFM = radiosim_open(1)          // same seed: the same fading for both
         fm = fmvoice_open(5000); monitor = fmvoice_open(2500); radio = fmradio_open()
         if let s = Bundle.main.url(forResource: "sample", withExtension: "wav") { voices.append(Voice(name: "Sample", url: s)) }
@@ -94,6 +98,8 @@ final class Engine: ObservableObject {
         if let v = env["ESCHER_FADING"], let i = Int(v), let f = Fading(rawValue: i) { c.fading = f }
         if let v = env["ESCHER_NOISE"], let i = Int(v), let n = Noise(rawValue: i) { c.noise = n }
         if env["ESCHER_SPEAKER"] != nil { c.speaker = true }
+        if env["ESCHER_TX_LITE"] != nil { c.txLite = true }
+        if env["ESCHER_RX_LITE"] != nil { c.rxLite = true }
         if let v = env["ESCHER_LISTEN"], let i = Int(v), let l = Listen(rawValue: i) { c.listen = l }
         shared = c                                // didSet does not run inside init
         if let v = voices.first { voice = v; play(v) }
@@ -170,6 +176,7 @@ final class Engine: ObservableObject {
         }
         error = nil
         escher_tx_reset(codec); escher_rx_reset(codec)
+        if lite != nil { escher_tx_reset(lite); escher_rx_reset(lite) }
         heard = ""; waterfall.removeAll()
         running = true
         let t = Thread { [weak self] in self?.work() }
@@ -199,6 +206,7 @@ final class Engine: ObservableObject {
         var queue: [Float] = [], flowing = false   // speech from the receiver, waiting to be played
         var phase = 0.0, st = escher_status_t(), id = ("", "\u{0}")
         var view = [Float](repeating: 0, count: 4 * nsig), turn = 0         // the last 120 ms, for the spectrum
+        plock.lock(); var wasTx = shared.txLite, wasRx = shared.rxLite; plock.unlock()
         while running {
             if outRing.count > 16000 * 16 / 100 { usleep(4000); continue }
             if useMic {
@@ -213,8 +221,12 @@ final class Engine: ObservableObject {
             }
             plock.lock(); let p = shared; plock.unlock()
             var bad: Bool?
+            // Which networks send and which receive. The other pair starts afresh when it is chosen.
+            let tx = p.txLite && lite != nil ? lite : codec, rxc = p.rxLite && lite != nil ? lite : codec
+            if p.txLite != wasTx { escher_tx_reset(tx); id = ("", "\u{0}"); wasTx = p.txLite }
+            if p.rxLite != wasRx { escher_rx_reset(rxc); queue.removeAll(); flowing = false; wasRx = p.rxLite }
             if id != (p.call, p.grid) {
-                bad = escher_tx_set_id(codec, p.call.trimmingCharacters(in: .whitespaces), p.grid.trimmingCharacters(in: .whitespaces)) != 0
+                bad = escher_tx_set_id(tx, p.call.trimmingCharacters(in: .whitespaces), p.grid.trimmingCharacters(in: .whitespaces)) != 0
                 id = (p.call, p.grid)
             }
             // The ISS straight overhead, 420 km up at 7.4 km/s, heard on 437.8 MHz: the middle 130 s, over and over.
@@ -222,12 +234,12 @@ final class Engine: ObservableObject {
             let along = 7400 * (passTime - 65), slide = p.pass ? -437.8e6 / 2.998e8 * 7400 * along / (420e3 * 420e3 + along * along).squareRoot() : 0
             var set = radiosim_set_t(cn0_db: Float(p.cn0), tuning_hz: Float(p.tuning + slide), fade_hz: p.fading.hz,
                                      hills: p.hills ? 1 : 0, gaps: p.gaps ? 1 : 0, noise: Int32(p.noise.rawValue))
-            let n = Int(escher_tx(codec, speech, Int32(step), &dev))
+            let n = Int(escher_tx(tx, speech, Int32(step), &dev))
             escher_fm(dev, Int32(n), &phase, &iq)
             radiosim_run(link, &set, &iq, Int32(n))
             let k: Int
-            if p.speaker { fmradio_rx(radio, iq, Int32(n), &audible); k = Int(escher_rx_audio(codec, audible, Int32(n), &rx)) }
-            else { k = Int(escher_rx(codec, iq, Int32(n), &rx)) }
+            if p.speaker { fmradio_rx(radio, iq, Int32(n), &audible); k = Int(escher_rx_audio(rxc, audible, Int32(n), &rx)) }
+            else { k = Int(escher_rx(rxc, iq, Int32(n), &rx)) }
             fmvoice_tx(fm, speech, Int32(step), &iqFM)
             radiosim_run(linkFM, &set, &iqFM, Int32(nsig))
             // The receiver hands over speech in lumps; play it evenly, one step behind.
@@ -253,7 +265,7 @@ final class Engine: ObservableObject {
             turn ^= 1
             if turn == 1 && bad == nil { continue }                         // the window is redrawn every 120 ms
             radiosim_spectrum(view, &db)
-            escher_rx_status(codec, &st)
+            escher_rx_status(rxc, &st)
             let s = st, row = db
             let call = withUnsafeBytes(of: s.callsign) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
             let grid = withUnsafeBytes(of: s.grid) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
