@@ -54,7 +54,7 @@ signal). The FM has the usual 5 kHz deviation.
 | Japanese woman, 34 dB-Hz | | [WAV](docs/audio/japanese_woman_34dB_fm.wav) | [WAV](docs/audio/japanese_woman_34dB_escher.wav) |
 
 Neither voice was used in training. The radio link is simulated; the codec is the
-C library in this repository. Sources: [desktop_desktop_app/voices](desktop_desktop_app/voices/README.md).
+C library in this repository. Sources: [desktop_app/voices](desktop_app/voices/README.md).
 The samples are made by `scripts/make_demo.py` ([building.md](docs/building.md#python-tools)).
 
 ## What it does
@@ -391,4 +391,4 @@ Roboto and Cousine fonts that come with Dear ImGui (Apache 2.0).
 
 The code and the weights are MIT, see [LICENSE](LICENSE). The voice recordings in
 `desktop_app/voices` and `docs`, also inside the video, are [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); who made them and what was
-changed is in [desktop_desktop_app/voices](desktop_desktop_app/voices/README.md).
+changed is in [desktop_app/voices](desktop_app/voices/README.md).

@@ -37,7 +37,8 @@ target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 target_compile_features(imgui PUBLIC cxx_std_11)
 target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
-set(SOURCES main.cpp engine.cpp engine.h ring.h platform.cpp platform.h audio.h audio_files.cpp)
+set(SOURCES src/main.cpp src/engine.cpp src/platform.cpp src/audio_files.cpp
+    include/engine.h include/ring.h include/platform.h include/audio.h)
 set(FONTS ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf ${imgui_SOURCE_DIR}/misc/fonts/Cousine-Regular.ttf)
 file(GLOB VOICES ${CMAKE_CURRENT_SOURCE_DIR}/voices/*.wav)
 set(RESOURCES ${ESCHER_WEIGHTS} ${FONTS} ${VOICES})
@@ -85,7 +86,7 @@ endif()
 
 target_compile_features(escher_desktop PRIVATE cxx_std_17)
 target_compile_definitions(escher_desktop PRIVATE ESCHER_VERSION="${PROJECT_VERSION}")
-target_include_directories(escher_desktop PRIVATE ${miniaudio_SOURCE_DIR})
+target_include_directories(escher_desktop PRIVATE include ${miniaudio_SOURCE_DIR})
 target_link_libraries(escher_desktop PRIVATE escher radiosim imgui Threads::Threads ${CMAKE_DL_LIBS})
 if(MSVC)
     target_compile_options(escher_desktop PRIVATE /utf-8)
@@ -99,7 +100,7 @@ if(WIN32)
 endif()
 if(NOT MSVC)
     # miniaudio's implementation is in audio_files.cpp: keep its warnings out of the way.
-    set_source_files_properties(audio_files.cpp PROPERTIES COMPILE_OPTIONS "-w")
+    set_source_files_properties(src/audio_files.cpp PROPERTIES COMPILE_OPTIONS "-w")
 endif()
 
 # ------------------------------------------------------------------ install

@@ -277,4 +277,4 @@ To add a voice for good, put a WAV file into `desktop_app/voices` and build agai
 `desktop_app/macos/build.sh weights/escher.bin` builds `build/Escher.app`. It has the same
 controls and does the same, in a fixed native window, and also has switches for Escher or
 Escher Lite at each end. The desktop app is its port to
-all three systems; `desktop_app/engine.cpp` follows `desktop_app/macos/Engine.swift` step by step.
+all three systems; `desktop_app/src/engine.cpp` follows `desktop_app/macos/src/Engine.swift` step by step.

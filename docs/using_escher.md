@@ -400,7 +400,7 @@ The status has no frequency offset and only a rough `cn0_db`.
 
 A live program has three clocks: the sound card or SDR delivering samples, Escher
 working in lumps, and the loudspeaker taking samples. The desktop app
-(`desktop_app/engine.cpp`) is a complete example; the Mac app (`desktop_app/macos/Engine.swift`) does
+(`desktop_app/src/engine.cpp`) is a complete example; the Mac app (`desktop_app/macos/src/Engine.swift`) does
 the same in Swift. The pattern:
 
 ```
@@ -410,7 +410,7 @@ audio input callback ──► ring buffer ──► worker thread ──► rin
 ```
 
 - **Rings, not locks, between the audio threads and the worker.** A ring with one
-  writer and one reader and atomic indices (`desktop_app/ring.h`) never makes the audio
+  writer and one reader and atomic indices (`desktop_app/include/ring.h`) never makes the audio
   thread wait.
 - **Keep speech queued ahead of the loudspeaker.** The receiver hands over 120 ms at
   a time, and a step can take longer than usual. Start

@@ -393,7 +393,7 @@ int main(int, char **argv) {
 ```
 
 The functions throw nothing and keep no hidden global state beyond what the
-[rules](using_escher.md#rules) describe. The desktop app (`desktop_app/engine.cpp`) is a
+[rules](using_escher.md#rules) describe. The desktop app (`desktop_app/src/engine.cpp`) is a
 complete C++ example with a transmitter, a receiver and audio on separate threads.
 
 ## The shared library, for other languages
