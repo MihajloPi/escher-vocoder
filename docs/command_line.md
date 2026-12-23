@@ -32,7 +32,7 @@ escher rx      WEIGHTS iq.f32        speech.f32    [values.f32]
 escher rxaudio WEIGHTS audio.f32     speech.f32    [values.f32]
 ```
 
-`WEIGHTS` is `weights/escher.bin`.
+`WEIGHTS` is `weights/escher.bin`, or `weights/escher_lite.bin` for Escher Lite.
 
 **`tx`** reads speech and writes the FM deviation of the whole transmission,
 including the end (`escher_tx_end`: 300 ms of silence that marks the end). `CALL`
@@ -50,7 +50,7 @@ every new callsign, then the speed:
 ```
 0.66 s: locked, C/N0 45.2 dB-Hz, -0 Hz, values 16.0 dB,
 1.74 s: locked, C/N0 45.1 dB-Hz, -0 Hz, values 15.8 dB, W1AW FN31
-4.5x real time, longest step 80 ms
+8.3x real time, longest step 46 ms
 ```
 
 The time is how far into the file; `values` is how clean the received voice

@@ -1,34 +1,46 @@
 /* Receiver: finds and follows the signal by itself. Included by escher.c.
  * Search: the left-over carrier gives frequency and drift; the pilots,
  * correlated over about half a second, give frame timing and which way the
- * phase runs. Track: every 60 ms a 480 ms window is solved jointly for the
+ * phase runs. Track: every 120 ms a 480 ms window is solved jointly for the
  * voice values, the carrier (level, phase, fading) and small timing and
  * frequency errors, starting from the previous window's answer. The pilots also
  * show what the transmitter's audio path did (deviation, filtering): that is
  * learned slowly and built into the signal model. */
 #define WIN 16                /* frames in a tracking window */
 #ifndef STEP
-#define STEP 2                /* frames it advances, and hands over at a time */
+#define STEP 4                /* frames it advances, and hands over at a time (2: twice the work, 60 ms less delay) */
 #endif
 #define PART (STEP / 4.0)     /* the loops were tuned for steps of 4 frames */
 #ifndef PASSES
 #define PASSES 4              /* over a window that was nearly solved before */
 #endif
+#ifndef JOINT
 #define JOINT 5               /* steps at most, for all values of a window together */
+#endif
 #define LEN ((WIN + 1) * H)
 #define LO H                  /* samples LO..HI of a window are used */
 #define HI (WIN * H)
+#define LO3 (LO / 3)             /* the same at every third sample */
+#define HI3 (HI / 3)
 #define DEC 24                /* the carrier is estimated at 1 kHz */
 #define NCAR ((WIN - 1) * H / DEC)
+#define UPN 29                /* taps of the filter between a third of the rate and all of it */
 #define NSHAPE 6              /* ways an audio path can bend the signal */
 #define NF 32768              /* for filtering */
-#define NFS 13824             /* for filter 3, over one window */
 #define PER (SUP * H)
 #define FCN 7680              /* carrier search */
 #define FCNEAR 960            /* +-3 kHz */
 #define FCM 2720              /* +-8.5 kHz */
 #define FCX 40                /* room for drift */
+#define FCW (2 * (FCM + FCX) + 1)  /* frequencies kept of a search spectrum */
+#ifndef FCHOP
+#define FCHOP 960             /* samples from one search spectrum to the next (480: twice the work, no better lock) */
+#endif
+#define FCROWS (30720 / FCHOP) /* spectra remembered: the longest search takes 29 */
 #define THRESHOLD 5.6f
+#ifndef EVERY
+#define EVERY 4               /* frames between searches */
+#endif
 #define RXMAX ((40 + 1) * H)  /* longest stretch searched */
 static const int SEARCH[2] = {20, 40};
 static const double SPREAD[NSHAPE] = {0.4, 0.4, 0.08, 0.4, 0.2, 0.03};
@@ -53,13 +65,21 @@ static float kth(float *a, int n, int k) {
 
 #include "audio.inc"
 
+enum { LEN3 = LEN / 3, H3 = H / 3 };
+
 typedef struct receiver {
     /* tables */
     rfft_t rlen, rper, rlow;
-    float *low3, *basis3;     /* a window and the shapes at a third of the rate */
-    fft_t fnf, fnfs, f480, fcn;
-    cpx *filt[4];             /* low-passes: 12, 60, 300 and 30 Hz */
-    int flen[4];
+    float *low3;              /* a window at a third of the rate */
+    fft_t f120;               /* for the values' shapes at a third of the rate (see synth3) */
+    cpx pre4[H3 / 2], post4[H3 / 2];
+    float win3[2 * H3];
+    cpx g1[NB], gF[NB], gG[NB];   /* what each value is multiplied by: nothing, the audio path, the same a quarter turn on */
+    float up[3][10], down[UPN], dcorr[NB], lp30[37];
+    fft_t fnf, f480, fcn, fng;   /* fnf: only while the tables are made */
+    cpx *filt3[2];            /* the first two for averages of 8 samples */
+    cpx *filt[2];             /* low-passes: 12 and 60 Hz; only while the tables are made */
+    int flen[2];
     cpx *pwave;               /* spectrum of the pilots' phase over one period */
     float pwave_ms;
     cpx *shape[NSHAPE];       /* over LEN/2 + 1 frequencies */
@@ -88,9 +108,11 @@ typedef struct receiver {
     double due;               /* where in the stream the next frame to be heard starts; < 0: no matter */
     /* work */
     cpx *w1, *w2, *w3, *w4;   /* NF each */
-    cpx *z, *e, *g, *sp, *sent, *Hf;
+    cpx *z, *e, *g, *sp, *Hf;
     float *ph, *r, *tmp, *pow;
     uint8_t *bad;
+    float *fcp;               /* search spectra of 80 ms each, every 20 ms, and where each starts in the stream (-1: none) */
+    long fcat[FCROWS];
     int audio;                /* the stream is a radio's audio, not I/Q */
     audio_t au;
     double path0[NSHAPE], spread[NSHAPE];
@@ -108,19 +130,9 @@ static float median(float *a, int n) {
     return 0.5f * (l + u);
 }
 
-/* out = low-pass number f of in, the same length, no delay. Uses w1, w2. */
-static void lowpass(rx_t *r, int f, const cpx *in, int n, cpx *out) {
-    const fft_t *t = f == 3 ? &r->fnfs : &r->fnf;            /* t->n must hold n and the filter */
-    memcpy(r->w1, in, sizeof(cpx) * (size_t)n);
-    memset(r->w1 + n, 0, sizeof(cpx) * (size_t)(t->n - n));
-    fft(t, r->w1, r->w2, 0);
-    for (int i = 0; i < t->n; i++) r->w2[i] = cmul(r->w2[i], r->filt[f][i]);
-    fft(t, r->w2, r->w1, 1);
-    memcpy(out, r->w1 + r->flen[f] / 2, sizeof(cpx) * (size_t)n);
-}
-
+/* Low-pass number f, as its transform over NF points. Uses w1 (NF long). */
 static void make_filter(rx_t *r, int f, double fc, int n) {
-    const fft_t *t = f == 3 ? &r->fnfs : &r->fnf;
+    const fft_t *t = &r->fnf;
     double s = 0;
     double *h = malloc(sizeof(double) * (size_t)n);
     for (int i = 0; i < n; i++) {
@@ -181,6 +193,10 @@ static float noise_floor(rx_t *r, const cpx *y, int n, float bad) {
     return f > 1e-12f ? f : 1e-12f;
 }
 
+#ifndef BLANK0
+#define BLANK0 2              /* samples it skips when taking medians: of single samples, of averages of 12 */
+#define BLANK1 9
+#endif
 /* Noise blanker: marks short bursts and bridges them with straight lines.
  * Returns the share of samples marked. */
 static float blanker(rx_t *r, cpx *y, int n, uint8_t *bad) {
@@ -203,7 +219,7 @@ static float blanker(rx_t *r, cpx *y, int n, uint8_t *bad) {
             }
         }
         for (int b = 0; b < nb; b++) {
-            const int by = pass ? 3 : 1, c = l / by;         /* averages change slowly: every third tells enough */
+            const int by = pass ? BLANK1 : BLANK0, c = l / by; /* averages change slowly: a few tell enough */
             for (int i = 0; i < c; i++) w[i] = a[b * B + i * by];
             mid[b] = median(w, c);
             for (int i = 0; i < c; i++) w[i] = fabsf(a[b * B + i * by] - mid[b]);
@@ -259,29 +275,6 @@ static void clean_to(rx_t *r, long s1) {
     r->upto = b;
 }
 
-/* The phase that frames of values make, as a spectrum, and the way back. The
- * values reach little above 2 kHz, so a third of the sampling rate is enough. */
-enum { LEN3 = LEN / 3, H3 = H / 3 };
-static void synth(const escher_t *m, float x[WIN][NB], cpx *X) {
-    const rx_t *r = m->rx;
-    float *p = r->low3;
-    memset(p, 0, sizeof(float) * LEN3);
-    for (int t = 0; t < WIN; t++)
-        for (int k = 0; k < NB; k++) {
-            float c = 3 * x[t][k], *q = p + t * H3;
-            const float *b = r->basis3 + k * 2 * H3;
-            if (c != 0) for (int n = 0; n < 2 * H3; n++) q[n] += c * b[n];
-        }
-    rfft(&r->rlow, p, X);
-    memset(X + LEN3 / 2, 0, sizeof(cpx) * (LEN / 2 + 1 - LEN3 / 2));
-}
-
-static void analyse(const escher_t *m, const cpx *X, const uint8_t *which, float v[WIN][NB]) {
-    const rx_t *r = m->rx;
-    irfft(&r->rlow, X, r->low3);
-    for (int t = 0; t < WIN; t++)
-        for (int k = 0; k < NB; k++) v[t][k] = which[k] ? dot(r->basis3 + k * 2 * H3, r->low3 + t * H3, 2 * H3) : 0;
-}
 
 /* Sines and cosines of n angles of moderate size, eight and more at a time. */
 static void sincos_all(const float *a, int n, float *s, float *c) {
@@ -294,24 +287,38 @@ static void sincos_all(const float *a, int n, float *s, float *c) {
 }
 
 /* ------------------------------------------------------------------ search */
-/* Frequency in the middle of y and drift, from the carrier that is left. */
-static void find_carrier(rx_t *r, const cpx *y, int n, int m, float *freq, float *rate) {
-    enum { W = 2 * (FCM + FCX) + 1, M = 2 * FCM + 1 };
-    int nf = (n - 1920) / 480 + 1;
-    float *P = malloc(sizeof(float) * (size_t)(nf * W)), s[M], c[M];
-    double cum[M + 1];
+/* Power spectra of y, 1920 samples at a time, every FCHOP. y starts at sample
+ * `at` of the stream. A spectrum of samples that will not change any more (before
+ * `final`) is kept: the next search, 120 ms later, covers nearly the same stretch. */
+static int spectra(rx_t *r, const cpx *y, int n, long at, long final, const float **row) {
+    int nf = (n - 1920) / FCHOP + 1;
     for (int j = 0; j < nf; j++) {
+        long pos = at + (long)j * FCHOP;
+        int slot = (int)((pos / FCHOP) % FCROWS);
+        float *P = r->fcp + (size_t)slot * FCW;
+        row[j] = P;
+        if (r->fcat[slot] == pos) continue;
         memset(r->w1, 0, sizeof(cpx) * FCN);
-        for (int i = 0; i < 1920; i++) { r->w1[i].re = y[j * 480 + i].re * r->hann1920[i]; r->w1[i].im = y[j * 480 + i].im * r->hann1920[i]; }
+        for (int i = 0; i < 1920; i++) { r->w1[i].re = y[j * FCHOP + i].re * r->hann1920[i]; r->w1[i].im = y[j * FCHOP + i].im * r->hann1920[i]; }
         fft(&r->fcn, r->w1, r->w2, 0);
-        for (int i = 0; i < W; i++) { cpx v = r->w2[(i - FCM - FCX + FCN) % FCN]; P[j * W + i] = v.re * v.re + v.im * v.im; }
+        for (int i = 0; i < FCW; i++) { cpx v = r->w2[(i - FCM - FCX + FCN) % FCN]; P[i] = v.re * v.re + v.im * v.im; }
+        r->fcat[slot] = pos + 1920 <= final ? pos : -1;
     }
+    return nf;
+}
+
+/* Frequency in the middle of the stretch and drift, from the carrier that is left:
+ * within +-3 kHz (0) and anywhere (1). */
+static void find_carrier(const float **row, int nf, float *freq, float *rate) {
+    enum { M = 2 * FCM + 1 };
+    static float s[M], c[M];
+    static double cum[M + 1];
     const float df = (float)FS / FCN;
-    float best = -1;
+    float best[2] = {-1, -1};
     for (int d = -8; d <= 8; d++) {
         memset(c, 0, sizeof c);
         for (int j = 0; j < nf; j++) {
-            const float *p = P + j * W + FCX + (int)lrint(d * 15.0 * ((j - (nf - 1) / 2.0) * 480 / FS) / df);
+            const float *p = row[j] + FCX + (int)lrint(d * 15.0 * ((j - (nf - 1) / 2.0) * FCHOP / FS) / df);
             for (int i = 0; i < M; i++) c[i] += p[i];
         }
         cum[0] = 0;
@@ -320,18 +327,21 @@ static void find_carrier(rx_t *r, const cpx *y, int n, int m, float *freq, float
             for (int k = i < 2 ? 0 : i - 2; k <= i + 2 && k < M; k++) s[i] += c[k] / 5;
             cum[i + 1] = cum[i] + s[i];
         }
-        int top = 0;
-        float tv = -1;
-        for (int i = FCM - m; i <= FCM + m; i++) {           /* it must stand out of its surroundings */
-            int lo = i < 64 ? 0 : i - 64, hi = i + 65 > M ? M : i + 65;
-            float v = s[i] * sqrtf(s[i] / (float)((cum[hi] - cum[lo]) / (hi - lo) + 1e-30));
-            if (v > tv) { tv = v; top = i; }
+        for (int w = 0; w < 2; w++) {                        /* near, and the whole range */
+            const int m = w ? FCM : FCNEAR;
+            int top = 0;
+            float tv = -1;
+            for (int i = FCM - m; i <= FCM + m; i++) {       /* it must stand out of its surroundings */
+                int lo = i < 64 ? 0 : i - 64, hi = i + 65 > M ? M : i + 65;
+                float v = s[i] * sqrtf(s[i] / (float)((cum[hi] - cum[lo]) / (hi - lo) + 1e-30));
+                if (v > tv) { tv = v; top = i; }
+            }
+            if (s[top] > best[w]) { best[w] = s[top]; freq[w] = (float)(top - FCM) * df; rate[w] = (float)d * 15.0f; }
         }
-        if (s[top] > best) { best = s[top]; *freq = (float)(top - FCM) * df; *rate = (float)d * 15.0f; }
     }
-    free(P);
 }
 
+#define NG 4096               /* the carrier's slow part is worked out at 3 kHz */
 static hit_t pilots_at(rx_t *r, const cpx *y, int n, float f0, float rate) {
     cpx *z = r->w3, *g = r->w4;
     hit_t best = {-1, 0, rate, 0, 1};
@@ -340,18 +350,38 @@ static hit_t pilots_at(rx_t *r, const cpx *y, int n, float f0, float rate) {
         cpx w = {(float)cos(a), (float)sin(a)};
         z[i] = cmul(y[i], w);
     }
+    /* Both carrier filters let through a few hundred Hz at most: averages of 8
+     * samples (3 kHz) hold all of that, one short transform of them serves both
+     * filters, and the samples between come from a curve through four points.
+     * (The filters make up for what the averaging does to their band.) */
+    static cpx av[NG], AV[NG];
+    memset(av, 0, sizeof av);
+    for (int j = 0; j < n / 8; j++) {
+        cpx a = {0, 0};
+        for (int i = 8 * j; i < 8 * j + 8; i++) a = cadd(a, z[i]);
+        av[j] = a;
+    }
+    fft(&r->fng, av, AV, 0);
     for (int way = 0; way < 2; way++) {                      /* steady and fading carriers */
         static float acc[PER], c[PER], s2[PER];
+        static cpx lo[NG], gl[NG];
         cpx C[PER / 2 + 1];
-        lowpass(r, way, z, n, g);
-        cpx *s = r->sp;                                      /* scratch, RXMAX long */
-        for (int i = 0; i < n; i++) { s[i].re = z[i].im * g[i].re - z[i].re * g[i].im; s[i].im = 0; }
-        lowpass(r, 2, s, n, g);
-        double e = 0;
-        for (int i = 0; i < n; i++) { s[i].re -= g[i].re; e += (double)s[i].re * s[i].re; }
-        float k = 1.0f / ((float)sqrt(e / n) + 1e-30f);
+        for (int k = 0; k < NG; k++) lo[k] = cmul(AV[k], r->filt3[way][k]);
+        fft(&r->fng, lo, gl, 1);
+        const int half = r->flen[way] / 2, by = NF / NG;
+        for (int i = 0; i < n; i++) {
+            int p = i + half, j = p / by;
+            float u = (float)(p % by) / by, u2 = u * u, u3 = u2 * u;
+            float a0 = -0.5f * u3 + u2 - 0.5f * u, a1 = 1.5f * u3 - 2.5f * u2 + 1, a2 = -1.5f * u3 + 2 * u2 + 0.5f * u, a3 = 0.5f * u3 - 0.5f * u2;
+            const cpx *q0 = &gl[(j - 1) & (NG - 1)], *q1 = &gl[j], *q2 = &gl[(j + 1) & (NG - 1)], *q3 = &gl[(j + 2) & (NG - 1)];
+            g[i].re = a0 * q0->re + a1 * q1->re + a2 * q2->re + a3 * q3->re;
+            g[i].im = a0 * q0->im + a1 * q1->im + a2 * q2->im + a3 * q3->im;
+        }
+        /* The phase the carrier leaves, folded over one period of the pilots.
+         * Its slow part needs no filter: the pilots have nothing below 400 Hz,
+         * and the match below is against them alone. */
         memset(acc, 0, sizeof acc);
-        for (int i = 0; i < n; i++) acc[i % PER] += s[i].re * k;
+        for (int i = 0; i < n; i++) acc[i % PER] += z[i].im * g[i].re - z[i].re * g[i].im;
         rfft(&r->rper, acc, C);
         for (int i = 0; i <= PER / 2; i++) { cpx p = {r->pwave[i].re, -r->pwave[i].im}; C[i] = cmul(C[i], p); }
         irfft(&r->rper, C, c);
@@ -375,10 +405,11 @@ static hit_t pilots_at(rx_t *r, const cpx *y, int n, float f0, float rate) {
 
 /* Both ranges, the better fit wins: another station's carrier further out must
  * not hide us, and one of our own sidebands must not pass for us. */
-static hit_t acquire(rx_t *r, const cpx *y, int n) {
+static hit_t acquire(rx_t *r, const cpx *y, int n, long at) {
     float f[2] = {0, 0}, d[2] = {0, 0};
-    find_carrier(r, y, n, FCNEAR, &f[0], &d[0]);
-    find_carrier(r, y, n, FCM, &f[1], &d[1]);
+    const float *row[FCROWS];
+    int nf = spectra(r, y, n, at, r->base + r->done, row);
+    find_carrier(row, nf, f, d);
     hit_t a = pilots_at(r, y, n, f[0], d[0]);
     if (f[1] == f[0] && d[1] == d[0]) return a;
     hit_t b = pilots_at(r, y, n, f[1], d[1]);
@@ -397,7 +428,7 @@ static int look(rx_t *r, long end, hit_t *h, long *at) {
         } else {
             clean_to(r, end - r->base);
             memcpy(y, r->cln + (a - r->base), sizeof(cpx) * (size_t)n);
-            *h = acquire(r, y, (int)n);
+            *h = acquire(r, y, (int)n, a);
         }
         if (h->score >= THRESHOLD) { h->start += (double)a; *at = a; return 1; }
     }
@@ -432,11 +463,12 @@ static void window(rx_t *r, float *s2) {
     int n = (int)(s1 - s0);
     if (r->audio) {
         audio_t *q = &r->au;
-        interpolate(r->buf + s0, n, a - (double)s0, step, HI - LO, r->z + LO);
-        if (r->first) q->level = loudness(q, r->z + LO, HI - LO);
+        /* Both bands lie below 3 kHz: every third sample holds all of them. */
+        interpolate(r->buf + s0, n, a - (double)s0, 3 * step, HI3 - LO3, r->z + LO3);
+        if (r->first) q->level = loudness(q, r->z + LO3, HI3 - LO3, QUIET3);
         float g = (float)r->pol / q->level;
-        memset(q->p0, 0, sizeof(float) * LEN); memset(q->b0, 0, sizeof(float) * LEN);
-        for (int i = LO; i < HI; i++) { q->p0[i] = g * r->z[i].re; q->b0[i] = g * r->z[i].im; }
+        memset(q->p0, 0, sizeof(float) * LEN3); memset(q->b0, 0, sizeof(float) * LEN3);
+        for (int i = LO3; i < HI3; i++) { q->p0[i] = g * r->z[i].re; q->b0[i] = g * r->z[i].im; }
         r->blanked = 0; *s2 = 1;
         return;
     }
@@ -489,29 +521,21 @@ static double turning(const cpx *g, int k) {
     return atan2(im, re) / (2 * M_PI * k * DEC / FS);
 }
 
-/* How the pilots would move with a small change of the signal, whose spectrum is in sp. */
-static void pilots_along(escher_t *m, const float *h2, float out[WIN][NB]) {
-    rx_t *r = m->rx;
-    for (int k = 0; k <= LEN / 2; k++) { cpx c = {r->Hf[k].re, -r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
-    analyse(m, r->sp, r->pilot, out);
-    for (int t = 0; t < WIN; t++) for (int i = 0; i < NP; i++) out[t][PB[i]] /= h2[PB[i]];
-}
-
-/* ----------------------------------------------- one window of radio audio */
-/* Phase that the values make behind the path, and the way back. */
+/* ----------------------------------------------- one window of radio audio
+ * All of it at every third sample, 8 kHz.
+ * Phase that the values make behind the path, and the way back; the path is
+ * folded into the values' shapes (see fold). */
+static void synth3(const rx_t *r, const cpx *g, float x[WIN][NB], float *p);
+static void analyse3(const rx_t *r, const cpx *g, const float *p, const uint8_t *which, float v[WIN][NB]);
 static void model(escher_t *m, float x[WIN][NB], float *p) {
-    rx_t *r = m->rx;
     const float gain = (float)sqrt((double)H / NB);
-    synth(m, x, r->sp);
-    for (int k = 0; k <= LEN / 2; k++) { cpx v = cmul(r->sp[k], r->Hf[k]); r->sp[k].re = gain * v.re; r->sp[k].im = gain * v.im; }
-    irfft(&r->rlen, r->sp, p);
+    synth3(m->rx, m->rx->gF, x, p);
+    for (int i = 0; i < LEN3; i++) p[i] *= gain;
 }
 static void back(escher_t *m, const float *p, const uint8_t *which, float v[WIN][NB]) {
-    rx_t *r = m->rx;
-    const float gain = (float)sqrt((double)H / NB);
-    rfft(&r->rlen, p, r->sp);
-    for (int k = 0; k <= LEN / 2; k++) { cpx c = {gain * r->Hf[k].re, -gain * r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
-    analyse(m, r->sp, which, v);
+    const float gain = 3 * (float)sqrt((double)H / NB);     /* 3: a third of the samples */
+    analyse3(m->rx, m->rx->gF, p, which, v);
+    for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) v[t][k] *= gain;
 }
 
 /* Clicks: below its threshold an FM radio slips whole turns of phase. Finds
@@ -524,56 +548,70 @@ static void unclick(escher_t *m, const float *e, const uint8_t *which, const flo
     const float gain2 = (float)H / NB;
     double E = 0;
     int cnt = 0;
-    for (int k = 0; k <= LEN / 2; k++) {
+    for (int k = 0; k <= LEN3 / 2; k++) {
         a->T[k] = cmul(a->click[k], r->Hf[k]);
-        E += (k == 0 || k == LEN / 2 ? 1.0 : 2.0) * (a->T[k].re * a->T[k].re + a->T[k].im * a->T[k].im) / LEN;
+        E += (k == 0 || k == LEN3 / 2 ? 1.0 : 2.0) * (a->T[k].re * a->T[k].re + a->T[k].im * a->T[k].im) / LEN3;
     }
     if (which) { for (int k = 0; k < NB; k++) cnt += which[k]; E *= 1 - cnt * SLOT; }
-    rfft(&r->rlen, e, a->E);
-    memset(a->hits, 0, sizeof(float) * LEN); memset(a->K, 0, sizeof(cpx) * (LEN / 2 + 1));
-    const float lim = 0.5f + 6 * lim0 / (float)E;
+    rfft(&r->rlow, e, a->E);
+    memset(a->K, 0, sizeof(cpx) * (LEN3 / 2 + 1));
+    const float lim = 0.5f + 6 * lim0 / (float)(3 * E);  /* 3 E: as counted over all samples */
     for (int round = 0; round < ROUNDS; round++) {
-        for (int k = 0; k <= LEN / 2; k++) { a->V[k] = csub(a->E[k], cmul(a->K[k], a->T[k])); }
+        for (int k = 0; k <= LEN3 / 2; k++) { a->V[k] = csub(a->E[k], cmul(a->K[k], a->T[k])); }
         if (which) {                                         /* take out what lies in those slots */
             float v[WIN][NB];
-            irfft(&r->rlen, a->V, a->t);
+            irfft(&r->rlow, a->V, a->t);
             back(m, a->t, which, v);
             for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) v[t][k] /= h2[k] * gain2;
             model(m, v, a->t);
-            rfft(&r->rlen, a->t, r->sp);
-            for (int k = 0; k <= LEN / 2; k++) a->V[k] = csub(a->V[k], r->sp[k]);
+            rfft(&r->rlow, a->t, r->sp);
+            for (int k = 0; k <= LEN3 / 2; k++) a->V[k] = csub(a->V[k], r->sp[k]);
         }
-        for (int k = 0; k <= LEN / 2; k++) { cpx c = {a->T[k].re / (float)E, -a->T[k].im / (float)E}; a->V[k] = cmul(a->V[k], c); }
-        irfft(&r->rlen, a->V, a->c);                         /* 1 where there is a click */
+        for (int k = 0; k <= LEN3 / 2; k++) { cpx c = {a->T[k].re / (float)E, -a->T[k].im / (float)E}; a->V[k] = cmul(a->V[k], c); }
+        irfft(&r->rlow, a->V, a->c);                         /* 1 where there is a click */
         float top = 0;
-        for (int i = 0; i < LEN; i++) {
-            if (i < LO || i >= HI || a->n0[i] < 0.05f) a->c[i] = 0;        /* so little noise makes no clicks */
+        for (int i = 0; i < LEN3; i++) {
+            if (i < LO3 || i >= HI3 || a->n0[i] < 0.05f) a->c[i] = 0;        /* so little noise makes no clicks */
             else if (fabsf(a->c[i]) > top) top = fabsf(a->c[i]);
         }
         float need = 0.5f * top > lim ? 0.5f * top : lim;
         int found = 0;
-        for (int i = LO; i < HI; i++) {
+        for (int i = LO3; i < HI3; i++) {
             float c = fabsf(a->c[i]);
             if (c <= need) continue;
             int ok = 1;
-            for (int j = i - 24; j <= i + 24; j++) if (fabsf(a->c[j]) > c) { ok = 0; break; }
-            if (ok) { a->hits[i] += a->c[i] > 0 ? 1.0f : -1.0f; found = 1; }
+            for (int j = i - 8; j <= i + 8; j++) if (fabsf(a->c[j]) > c) { ok = 0; break; }
+            if (ok) {                                        /* where between the samples */
+                const float p = fabsf(a->c[i - 1]), d = fabsf(a->c[i + 1]), sg = a->c[i] > 0 ? 1.0f : -1.0f;
+                float f = 0.5f * (p - d) / (p - 2 * c + d - 1e-12f * c);
+                f = f > 0.5f ? 0.5f : f < -0.5f ? -0.5f : f;
+                const double w = -2 * M_PI * ((double)i + f) / LEN3;   /* its spectrum, exactly there */
+                float ur[8], ui[8];                          /* eight turning side by side */
+                for (int j = 0; j < 8; j++) { ur[j] = sg * (float)cos(w * j); ui[j] = sg * (float)sin(w * j); }
+                const float wr = (float)cos(8 * w), wi = (float)sin(8 * w);
+                for (int k = 0; k < LEN3 / 2; k += 8)
+                    for (int j = 0; j < 8; j++) {
+                        a->K[k + j].re += ur[j]; a->K[k + j].im += ui[j];
+                        const float t = ur[j] * wr - ui[j] * wi; ui[j] = ur[j] * wi + ui[j] * wr; ur[j] = t;
+                    }
+                a->K[LEN3 / 2].re += ur[0]; a->K[LEN3 / 2].im += ui[0];
+                found = 1;
+            }
         }
         if (!found) break;
-        rfft(&r->rlen, a->hits, a->K);
     }
-    for (int k = 0; k <= LEN / 2; k++) a->V[k] = cmul(a->K[k], a->T[k]);
-    irfft(&r->rlen, a->V, a->k);
-    for (int k = 0; k <= LEN / 2; k++) a->V[k] = cmul(a->K[k], cmul(a->clickab[k], r->Hf[k]));
-    irfft(&r->rlen, a->V, a->kb);
+    for (int k = 0; k <= LEN3 / 2; k++) a->V[k] = cmul(a->K[k], a->T[k]);
+    irfft(&r->rlow, a->V, a->k);
+    for (int k = 0; k <= LEN3 / 2; k++) a->V[k] = cmul(a->K[k], cmul(a->clickab[k], r->Hf[k]));
+    irfft(&r->rlow, a->V, a->kb);
 }
 
 /* What each sample is worth once the clicks are out: one over its noise. Not
  * all of a click's own noise is gone then. */
 static void worth(audio_t *a) {
-    for (int i = 0; i < LEN; i++) a->t[i] = a->b0[i] - a->kb[i];
-    noise_at(a->t, 1, LEN, a->w);
-    for (int i = 0; i < LEN; i++) a->w[i] = i < LO || i >= HI ? 0 : 1 / (a->w[i] + a->n0[i] + FLOOR);
+    for (int i = 0; i < LEN3; i++) a->t[i] = a->b0[i] - a->kb[i];
+    noise_at(a->t, 1, LEN3, QUIET3, a->w);
+    for (int i = 0; i < LEN3; i++) a->w[i] = i < LO3 || i >= HI3 ? 0 : 1 / (a->w[i] + a->n0[i] + FLOOR);
 }
 
 /* The values of one window, into x, snr and, for the pilots, the correction v
@@ -586,34 +624,34 @@ static void solve_audio(escher_t *m, const float *h2, float v[WIN][NB], float he
     uint8_t all[NB];
     memset(all, 1, sizeof all); memset(pil, 0, sizeof pil);
     for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) { x[t][k] = r->fre[k] ? r->x[t][k] : 0; if (r->pilot[k]) pil[t][k] = r->x[t][k]; }
-    noise_at(a->b0, 1, LEN, a->n0);
-    memcpy(a->t, a->n0, sizeof(float) * LEN);
-    const float lim0 = median(a->t, LEN);
+    noise_at(a->b0, 1, LEN3, QUIET3, a->n0);
+    memcpy(a->t, a->n0, sizeof(float) * LEN3);
+    const float lim0 = median(a->t, LEN3);
 
     /* To see whether the pilots are really there: nothing assumed about them. */
     unclick(m, a->p0, r->both, h2, lim0);
     worth(a);
     float top = 0;
-    for (int i = LO; i < HI; i++) if (a->w[i] > top) top = a->w[i];
-    for (int i = 0; i < LEN; i++) a->e[i] = (a->p0[i] - a->k[i]) * a->w[i] / top;
+    for (int i = LO3; i < HI3; i++) if (a->w[i] > top) top = a->w[i];
+    for (int i = 0; i < LEN3; i++) a->e[i] = (a->p0[i] - a->k[i]) * a->w[i] / top;
     back(m, a->e, r->pilot, heard);
 
     model(m, pil, a->ours_p);
     const int steps = r->solved ? 3 : 6;
     for (int pass = 0; pass < 3; pass++) {                   /* at first the voice is not known yet */
         if (pass) model(m, x, a->c);
-        for (int i = 0; i < LEN; i++) a->e[i] = i < LO || i >= HI ? 0 : a->p0[i] - a->ours_p[i] - (pass ? a->c[i] : 0);
+        for (int i = 0; i < LEN3; i++) a->e[i] = i < LO3 || i >= HI3 ? 0 : a->p0[i] - a->ours_p[i] - (pass ? a->c[i] : 0);
         unclick(m, a->e, pass ? NULL : r->fre, h2, lim0);
         worth(a);
         float wf[WIN + 1] = {0};
-        for (int i = LO; i < HI; i++) wf[i / H] += a->w[i];
+        for (int i = LO3; i < HI3; i++) wf[i / H3] += a->w[i];
         for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) {
-            r->snr[t][k] = gain2 * (wf[t] + wf[t + 1]) / (2 * H) * h2[k];
+            r->snr[t][k] = gain2 * (wf[t] + wf[t + 1]) / (2 * H3) * h2[k];
             D[t][k] = r->fre[k] ? 1 / (1 / r->prior[k] + r->snr[t][k]) : 0;
         }
         /* least squares by conjugate gradients */
         model(m, x, a->c);
-        for (int i = 0; i < LEN; i++) a->e[i] = a->w[i] * (a->p0[i] - a->k[i] - a->ours_p[i] - a->c[i]);
+        for (int i = 0; i < LEN3; i++) a->e[i] = a->w[i] * (a->p0[i] - a->k[i] - a->ours_p[i] - a->c[i]);
         back(m, a->e, r->fre, g);
         double rs = 0;
         for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) {
@@ -622,7 +660,7 @@ static void solve_audio(escher_t *m, const float *h2, float v[WIN][NB], float he
         }
         for (int it = 0; it < steps; it++) {
             model(m, d, a->c);
-            for (int i = 0; i < LEN; i++) a->e[i] = a->w[i] * a->c[i];
+            for (int i = 0; i < LEN3; i++) a->e[i] = a->w[i] * a->c[i];
             back(m, a->e, r->fre, q);
             double dq = 1e-30, old = rs + 1e-30;
             for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) { q[t][k] += d[t][k] / r->prior[k]; dq += (double)d[t][k] * q[t][k]; }
@@ -637,7 +675,7 @@ static void solve_audio(escher_t *m, const float *h2, float v[WIN][NB], float he
         }
     }
     model(m, x, a->c);
-    for (int i = 0; i < LEN; i++) a->e[i] = a->w[i] * (a->p0[i] - a->k[i] - a->ours_p[i] - a->c[i]);
+    for (int i = 0; i < LEN3; i++) a->e[i] = a->w[i] * (a->p0[i] - a->k[i] - a->ours_p[i] - a->c[i]);
     back(m, a->e, all, v);
     /* What is left in the empty slots tells how noisy it really is. */
     float o[WIN + 1] = {0};
@@ -652,23 +690,103 @@ static void solve_audio(escher_t *m, const float *h2, float v[WIN][NB], float he
         a->extra[t] = u > 1 ? u : 1;
     }
     for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) r->x[t][k] = x[t][k] + pil[t][k];
-    for (int i = LO; i < HI; i++) sw += a->w[i];
-    r->cn0 = 10 * log10f((float)(sw / (HI - LO)) * FS + 1e-9f);
+    for (int i = LO3; i < HI3; i++) sw += a->w[i];
+    r->cn0 = 10 * log10f((float)(sw / (HI3 - LO3)) * FS + 1e-9f);
+}
+
+/* The values' shapes at every third sample, through the audio path.
+ * Each value keeps to its own narrow band, so the path does to it what it does
+ * at that one frequency: a gain and a turn of phase, one complex number a
+ * value. Against filtering the whole signal this is off by -38 dB on average
+ * with the path at the limits allowed, and by nothing with a flat path.
+ *
+ * A frame of values with these numbers makes the phase
+ *     p[n] = win[n] Re sum_k x[k] g[k] exp(j 2 pi (K + 1/2)(n + 120 + 1/6) / 480),   K = KLOW + k,
+ * which is a cosine and a sine transform of 240 points (DCT-IV), each by way
+ * of a complex FFT of 120. The 1/6 (the shapes are sampled between our
+ * samples) is a turn of phase per value and is kept in g. */
+static void dct4(const rx_t *r, const float *a, float *d) {
+    cpx t[H3 / 2], y[H3 / 2];
+    for (int n = 0; n < H3 / 2; n++) { const cpx c = {a[2 * n], a[H3 - 1 - 2 * n]}; t[n] = cmul(c, r->pre4[n]); }
+    fft(&r->f120, t, y, 0);
+    for (int k = 0; k < H3 / 2; k++) { const cpx c = cmul(y[k], r->post4[k]); d[2 * k] = c.re; d[H3 - 1 - 2 * k] = -c.im; }
+}
+
+static void fold(rx_t *r, float *h2) {
+    for (int k = 0; k < NB; k++) {
+        double a = 0, b = 0;
+        for (int i = 0; i < NSHAPE; i++) { a += r->path[i] * r->shape[i][r->bin[k]].re; b += r->path[i] * r->shape[i][r->bin[k]].im; }
+        const float amp = (float)exp(a);
+        const cpx g = {amp * (float)cos(b), amp * (float)sin(b)};
+        r->gF[k] = cmul(g, r->g1[k]);
+        r->gG[k].re = -r->gF[k].im; r->gG[k].im = r->gF[k].re;
+        h2[k] = amp * amp;
+    }
+}
+
+/* The phase that frames of values make, at every third sample, and the way back. */
+static void synth3(const rx_t *r, const cpx *g, float x[WIN][NB], float *p) {
+    enum { M = H3, h = H3 / 2 };
+    float a[M], b[M], d[M], e[M];
+    memset(p, 0, sizeof(float) * LEN3);
+    memset(a, 0, sizeof a); memset(b, 0, sizeof b);
+    for (int t = 0; t < WIN; t++) {
+        int any = 0;
+        for (int k = 0; k < NB; k++) { const float c = x[t][k]; any |= c != 0; a[KLOW + k] = c * g[k].re; b[M - 1 - KLOW - k] = c * g[k].im; }
+        if (!any) continue;
+        dct4(r, a, d); dct4(r, b, e);
+        for (int i = 1; i < M; i += 2) e[i] = -e[i];
+        float *q = p + t * H3;
+        const float *w = r->win3;
+        for (int i = 0; i < h; i++) q[i] += w[i] * (d[h + i] - e[h + i]);
+        for (int i = 0; i < M; i++) q[h + i] -= w[h + i] * (d[M - 1 - i] + e[M - 1 - i]);
+        for (int i = 0; i < h; i++) q[h + M + i] += w[h + M + i] * (e[i] - d[i]);
+    }
+}
+static void analyse3(const rx_t *r, const cpx *g, const float *p, const uint8_t *which, float v[WIN][NB]) {
+    enum { M = H3, h = H3 / 2 };
+    float fc[M], fs[M], c[M], s[M];
+    for (int t = 0; t < WIN; t++) {
+        const float *q = p + t * H3, *w = r->win3;
+        /* the sine's fold is written back to front, which the transform wants */
+        for (int i = 0; i < h; i++) { const float u = w[i] * q[i], z = w[h + M + i] * q[h + M + i]; fc[h + i] = u; fs[h - 1 - i] = u; fc[i] = -z; fs[M - 1 - i] = -z; }
+        for (int i = 0; i < M; i++) { const float u = w[h + i] * q[h + i]; fc[M - 1 - i] -= u; fs[i] += u; }
+        dct4(r, fc, c); dct4(r, fs, s);
+        for (int k = 0; k < NB; k++) {
+            const int K = KLOW + k;
+            v[t][k] = which[k] ? g[k].re * c[K] - g[k].im * (K & 1 ? -s[K] : s[K]) : 0;
+        }
+    }
+}
+
+/* From every third sample to all of them, LO..HI, and what goes with it the
+ * other way: low-pass, every third sample, times 3. */
+static void up3(const rx_t *r, const float *p, float *out) {
+    for (int i = LO; i < HI; i++) {
+        const float *q = p + i / 3 - 4, *w = r->up[i % 3];
+        float a = 0;
+        for (int u = 0; u < 10; u++) a += w[u] * q[u];
+        out[i] = a;
+    }
+}
+static void down3(const rx_t *r, const float *in, float *out) {
+    memset(out, 0, sizeof(float) * LEN3);
+    for (int j = UPN / 6 + 1; j < LEN3 - UPN / 6 - 1; j++) out[j] = dot(r->down, in + 3 * j - UPN / 2, UPN);
 }
 
 /* One step for the values of a window of I/Q, by least squares, from what is
- * left (r->r). All values together, with conjugate gradients: in a fade the
- * signal's strength changes within a frame, and then every value leaks into
- * its neighbours. Each on its own, they would not settle on a strong signal. */
-static void improve(escher_t *m, float s2, float mu) {
+ * left (r3: at every third sample). All values together, with conjugate
+ * gradients: in a fade the signal's strength changes within a frame, and then
+ * every value leaks into its neighbours. Each on its own, they would not
+ * settle on a strong signal. */
+static void improve(escher_t *m, float s2, float mu, const float *r3) {
     rx_t *r = m->rx;
     static float g[WIN][NB], d[WIN][NB], q[WIN][NB], s[WIN][NB], D[WIN][NB], dx[WIN][NB], w3[LEN3], p3[LEN3];
     const float gain = (float)sqrt((double)H / NB);
     double rs = 0;
     memset(dx, 0, sizeof dx);
-    /* The steps below need the weights only roughly: the phase reaches little
-     * above 2 kHz and the carrier changes slowly, so they work at a third of the
-     * rate. What they aim at, the residual, is still exact at the full rate. */
+    /* The weights are needed only roughly: the phase reaches little above 2 kHz
+     * and the carrier changes slowly, so a third of the rate will do. */
     for (int j = 0; j < LEN3; j++) {
         float a = 0;
         for (int i = 3 * j - 1; i <= 3 * j + 1; i++) {
@@ -676,23 +794,19 @@ static void improve(escher_t *m, float s2, float mu) {
             cpx c = r->g[i];
             a += (c.re * c.re + c.im * c.im) * 2 / s2;
         }
-        w3[j] = a / 3;
+        w3[j] = a * gain * gain;                             /* a third of the sum, times 3 for the samples left out */
     }
-    back(m, r->r, r->fre, g);
+    analyse3(r, r->gF, r3, r->fre, g);
     for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) {
         D[t][k] = r->fre[k] ? 1 / (1 / r->prior[k] + r->snr[t][k]) : 0;
-        g[t][k] = r->fre[k] ? g[t][k] - r->x[t][k] / r->prior[k] : 0;
+        g[t][k] = r->fre[k] ? gain * g[t][k] - r->x[t][k] / r->prior[k] : 0;
         d[t][k] = s[t][k] = D[t][k] * g[t][k]; rs += (double)g[t][k] * s[t][k];
     }
     const double enough = 0.03 * rs;
     for (int i = 0; i < JOINT && rs > enough; i++) {
-        synth(m, d, r->sp);
-        for (int k = 0; k <= LEN3 / 2; k++) { cpx v = cmul(r->sp[k], r->Hf[k]); r->sp[k].re = gain * v.re; r->sp[k].im = gain * v.im; }
-        irfft(&r->rlow, r->sp, p3);                         /* the phase at every third sample, times 3 */
+        synth3(r, r->gF, d, p3);
         for (int j = 0; j < LEN3; j++) p3[j] *= w3[j];
-        rfft(&r->rlow, p3, r->sp);
-        for (int k = 0; k <= LEN3 / 2; k++) { cpx c = {gain * r->Hf[k].re, -gain * r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
-        analyse(m, r->sp, r->fre, q);
+        analyse3(r, r->gF, p3, r->fre, q);
         double dq = 1e-30, old = rs + 1e-30;
         for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) if (r->fre[k]) { q[t][k] += d[t][k] / r->prior[k]; dq += (double)d[t][k] * q[t][k]; }
         float al = (float)(rs / dq);
@@ -726,21 +840,23 @@ again:
         memset(x0 + (WIN - STEP) * NB, 0, sizeof(float) * STEP * NB);
     }
     for (int t = 0; t < WIN; t++) for (int i = 0; i < NP; i++) r->x[t][PB[i]] = m->pil[(r->fr + t) % SUP][i];
-    for (int k = 0; k <= LEN / 2; k++) {
-        float a = 0, b = 0;
-        for (int i = 0; i < NSHAPE; i++) { a += (float)r->path[i] * r->shape[i][k].re; b += (float)r->path[i] * r->shape[i][k].im; }
-        a = expf(a);
-        r->Hf[k].re = a * cosf(b); r->Hf[k].im = a * sinf(b);
+    static float p3[LEN3], r3[LEN3];
+    if (r->audio) {
+        for (int k = 0; k <= LEN3 / 2; k++) {                /* for the clicks, which are wide */
+            float a = 0, b = 0;
+            for (int i = 0; i < NSHAPE; i++) { a += (float)r->path[i] * r->shape[i][k].re; b += (float)r->path[i] * r->shape[i][k].im; }
+            a = expf(a);
+            r->Hf[k].re = a * cosf(b); r->Hf[k].im = a * sinf(b);
+        }
     }
-    for (int k = 0; k < NB; k++) { cpx c = r->Hf[r->bin[k]]; h2[k] = c.re * c.re + c.im * c.im; }
+    fold(r, h2);
 
     static float heard[WIN][NB];
     int iters = r->audio ? 0 : r->solved ? PASSES : 14;
     if (r->audio) { solve_audio(m, h2, v, heard); for (int t = 0; t < WIN; t++) for (int k = 0; k < NB; k++) v[t][k] /= gain; }
     for (int it = 0; it < iters; it++) {
-        synth(m, r->x, r->sp);
-        for (int k = 0; k <= LEN / 2; k++) r->sp[k] = cmul(r->sp[k], r->Hf[k]);
-        irfft(&r->rlen, r->sp, r->ph);
+        synth3(r, r->gF, r->x, p3);
+        up3(r, p3, r->ph);
         static float sn[LEN], cs[LEN];
         for (int i = LO; i < HI; i++) r->ph[i] *= gain;
         sincos_all(r->ph + LO, HI - LO, sn + LO, cs + LO);
@@ -797,14 +913,11 @@ again:
             wf[i / H] += (g.re * g.re + g.im * g.im) * 2 / s2;
             r->r[i] = (g.re * e.im - g.im * e.re) * 2 / s2;
         }
-        if (it == iters - 1) {                               /* what is left for the pilots, further down */
-            rfft(&r->rlen, r->r, r->sp);
-            for (int k = 0; k <= LEN / 2; k++) { cpx c = {r->Hf[k].re, -r->Hf[k].im}; r->sp[k] = cmul(r->sp[k], c); }
-            analyse(m, r->sp, r->both, v);
-        }
+        down3(r, r->r, r3);
+        if (it == iters - 1) analyse3(r, r->gF, r3, r->both, v);  /* what is left for the pilots, further down */
         for (int t = 0; t < WIN; t++)
             for (int k = 0; k < NB; k++) r->snr[t][k] = gain * gain * (wf[t] + wf[t + 1]) / (2 * H) * h2[k];
-        improve(m, s2, it < iters - 3 ? 0.6f : 1.0f);
+        improve(m, s2, it < iters - 3 ? 0.6f : 1.0f, r3);
     }
     int n0 = r->solved ? WIN - 1 - STEP : 1, n1 = WIN - 1;   /* frames that are new here */
     double slope = 0;
@@ -826,18 +939,40 @@ again:
         for (int t = n0; t < n1; t++)
             for (int i = 0; i < NP; i++) { float a = heard[t][PB[i]]; c += a * r->x[t][PB[i]]; vv += a * a; }
     } else {
+        /* The carrier as it is below 30 Hz, from averages over 1 ms with lines
+         * between them; the phase around it, against the pilots. */
+        enum { NAV = LEN / DEC, NLP = 37 };
+        static cpx c1[NAV + NLP], c2[NAV + 1];
         double pz = 0;
-        for (int i = 0; i < LEN; i++) {
-            float a = -hzs * (float)(slope * i);
-            cpx w = {cosf(a), sinf(a)};
-            r->w3[i] = cmul(r->z[i], w);
-            pz += r->z[i].re * r->z[i].re + r->z[i].im * r->z[i].im;
+        memset(c1, 0, sizeof c1);
+        for (int j = LO / DEC; j < HI / DEC; j++) {
+            cpx a = {0, 0};
+            for (int i = j * DEC; i < (j + 1) * DEC; i++) {
+                float b = -hzs * (float)(slope * i);
+                cpx w = {cosf(b), sinf(b)};
+                r->w3[i] = cmul(r->z[i], w);
+                a = cadd(a, r->w3[i]);
+                pz += r->z[i].re * r->z[i].re + r->z[i].im * r->z[i].im;
+            }
+            c1[j + NLP / 2].re = a.re / DEC; c1[j + NLP / 2].im = a.im / DEC;
         }
-        lowpass(r, 3, r->w3, LEN, r->w4);
+        for (int j = 0; j < NAV; j++) {
+            cpx a = {0, 0};
+            for (int i = 0; i < NLP; i++) { a.re += r->lp30[i] * c1[j + i].re; a.im += r->lp30[i] * c1[j + i].im; }
+            c2[j] = a;
+        }
+        c2[NAV] = c2[NAV - 1];
         float k = 1.0f / ((float)(pz / LEN) + 1e-30f);
-        for (int i = 0; i < LEN; i++) r->tmp[i] = k * (r->w3[i].im * r->w4[i].re - r->w3[i].re * r->w4[i].im);
-        rfft(&r->rlen, r->tmp, r->sp);
-        analyse(m, r->sp, r->pilot, dv);
+        memset(r->tmp, 0, sizeof(float) * LEN);
+        for (int i = LO; i < HI; i++) {
+            float a = ((float)i + 0.5f) / DEC - 0.5f;
+            int j = (int)a;
+            a -= (float)j;
+            cpx g = {c2[j].re + a * (c2[j + 1].re - c2[j].re), c2[j].im + a * (c2[j + 1].im - c2[j].im)};
+            r->tmp[i] = k * (r->w3[i].im * g.re - r->w3[i].re * g.im);
+        }
+        down3(r, r->tmp, r3);
+        analyse3(r, r->g1, r3, r->pilot, dv);
         for (int t = n0; t < n1; t++)
             for (int i = 0; i < NP; i++) { float a = dv[t][PB[i]]; c += a * r->x[t][PB[i]]; vv += a * a; }
     }
@@ -850,10 +985,14 @@ again:
     }
 
     /* Timing, shown by the pilots only. */
-    synth(m, r->x, r->sent);
-    for (int k = 0; k <= LEN / 2; k++) r->sent[k] = cmul(r->sent[k], r->Hf[k]);
-    for (int k = 0; k <= LEN / 2; k++) { float a = (float)(2 * M_PI * k / LEN); r->sp[k].re = -a * r->sent[k].im; r->sp[k].im = a * r->sent[k].re; }
-    pilots_along(m, h2, dv);
+    static float along[WIN][NB];
+    {                                                        /* how fast the phase moves: from the samples either side */
+        synth3(r, r->gF, r->x, p3);
+        r3[0] = r3[LEN3 - 1] = 0;
+        for (int j = 1; j < LEN3 - 1; j++) r3[j] = (p3[j + 1] - p3[j - 1]) / 6;
+        analyse3(r, r->gF, r3, r->pilot, dv);
+        for (int t = 0; t < WIN; t++) for (int i = 0; i < NP; i++) dv[t][PB[i]] *= 3 * r->dcorr[PB[i]] / h2[PB[i]];
+    }
     double num = 0, den = 1e-9;
     for (int t = 0; t < WIN; t++)
         for (int i = 0; i < NP; i++) {
@@ -870,9 +1009,12 @@ again:
     if (!r->first && r->quick > 2) {                         /* the transmitter's audio path, the same way */
         static float V[NSHAPE][WIN][NB];
         double keep = pow(++r->seen * PART > 12 ? 0.97 : 0.85, PART);
-        for (int s = 0; s < NSHAPE; s++) {
-            for (int k = 0; k <= LEN / 2; k++) r->sp[k] = cmul(r->sent[k], r->shape[s][k]);
-            pilots_along(m, h2, V[s]);
+        {                                                    /* a path's bends change little from one value to the next */
+            analyse3(r, r->gF, p3, r->pilot, along);
+            for (int s = 0; s < 3; s++) for (int t = 0; t < WIN; t++) for (int i = 0; i < NP; i++) { int k = PB[i]; V[s][t][k] = 3 * r->shape[s][r->bin[k]].re * along[t][k] / h2[k]; }
+            synth3(r, r->gG, r->x, p3);
+            analyse3(r, r->gF, p3, r->pilot, along);
+            for (int s = 3; s < NSHAPE; s++) for (int t = 0; t < WIN; t++) for (int i = 0; i < NP; i++) { int k = PB[i]; V[s][t][k] = 3 * r->shape[s][r->bin[k]].im * along[t][k] / h2[k]; }
         }
         for (int i = 0; i < NSHAPE; i++) {
             r->pb[i] *= keep;
@@ -911,7 +1053,7 @@ again:
     if ((fresh && pr < 4.6f) || r->low * STEP >= 16) {
         r->locked = 0;
         if (!fresh) r->ended = end;
-        r->next_search = end > r->tried + 4 * H ? end : r->tried + 4 * H;
+        r->next_search = end > r->tried + EVERY * H ? end : r->tried + EVERY * H;
         return 0;
     }
     if ((pr < 5.0f || r->quick < 2.0f) && !fresh) {          /* fading, or somebody else now? */
@@ -936,15 +1078,58 @@ again:
 static void rx_open(escher_t *m, const float *p, const int32_t *rank) {
     rx_t *r = m->rx = calloc(1, sizeof *r);
     rfft_init(&r->rlen, LEN); rfft_init(&r->rper, PER); rfft_init(&r->rlow, LEN3);
-    r->low3 = calloc(LEN3, sizeof(float)); r->basis3 = malloc(sizeof(float) * NB * 2 * H3);
-    for (int k = 0; k < NB; k++) for (int n = 0; n < 2 * H3; n++) r->basis3[k * 2 * H3 + n] = m->basis[k * 2 * H + 3 * n];
-    fft_init(&r->fnf, NF); fft_init(&r->fnfs, NFS); fft_init(&r->f480, 480); fft_init(&r->fcn, FCN);
-    cpx **w[4] = {&r->w1, &r->w2, &r->w3, &r->w4}, **q[6] = {&r->z, &r->e, &r->g, &r->sp, &r->sent, &r->Hf};
-    for (int i = 0; i < 4; i++) *w[i] = calloc(NF, sizeof(cpx));
-    for (int i = 0; i < 6; i++) *q[i] = calloc(RXMAX, sizeof(cpx));
-    r->ph = calloc(RXMAX, sizeof(float)); r->r = calloc(RXMAX, sizeof(float)); r->tmp = calloc(RXMAX, sizeof(float)); r->pow = calloc(RXMAX, sizeof(float));
+    r->low3 = calloc(LEN3, sizeof(float));
+    fft_init(&r->f120, H3 / 2);
+    for (int n = 0; n < H3 / 2; n++) {
+        const double u = -M_PI * (4 * n + 1) / (4.0 * H3), w = -M_PI * n / H3;
+        r->pre4[n].re = (float)cos(u); r->pre4[n].im = (float)sin(u); r->post4[n].re = (float)cos(w); r->post4[n].im = (float)sin(w);
+    }
+    for (int n = 0; n < 2 * H3; n++) r->win3[n] = (float)(sin(M_PI * (3 * n + 0.5) / (2 * H)) * sqrt(2.0 / H));
+    for (int k = 0; k < NB; k++) {
+        const double u = -2 * M_PI * (KLOW + k + 0.5) / (3.0 * 2 * H3);
+        r->g1[k].re = (float)cos(u); r->g1[k].im = (float)sin(u);
+        double w = 2 * M_PI * (KLOW + k + 0.5) * 3 / (2.0 * H);
+        r->dcorr[k] = (float)(w / sin(w));
+    }
+    {                                                        /* 30 Hz low-pass at 1 kHz */
+        double h[37], sum = 0;
+        for (int i = 0; i < 37; i++) {
+            double a = 2 * 30.0 / (FS / DEC) * (i - 18), c = a == 0 ? 1 : sin(M_PI * a) / (M_PI * a);
+            h[i] = c * (0.5 - 0.5 * cos(2 * M_PI * (i + 1) / 38)); sum += h[i];
+        }
+        for (int i = 0; i < 37; i++) r->lp30[i] = (float)(h[i] / sum);
+    }
+    {                                                        /* a sinc under a Kaiser window, 7.0: images 65 dB down */
+        double h[UPN], sum = 0;
+        for (int i = 0; i < UPN; i++) {
+            double x = (i - UPN / 2) / 3.0, y = 2.0 * i / (UPN - 1) - 1, a = 7.0 * sqrt(1 - y * y), i0 = 1, term = 1;
+            for (int j = 1; j < 40; j++) { term *= (a / 2 / j) * (a / 2 / j); i0 += term; }
+            h[i] = (x == 0 ? 1 : sin(M_PI * x) / (M_PI * x)) * i0; sum += h[i];
+        }
+        for (int i = 0; i < UPN; i++) r->down[i] = (float)(3 * h[i] / sum);
+        for (int ph = 0; ph < 3; ph++) for (int u = 0; u < 10; u++) { int j = ph + 26 - 3 * u; r->up[ph][u] = j >= 0 && j < UPN ? r->down[j] : 0; }
+    }
+    fft_init(&r->fnf, NF); fft_init(&r->f480, 480); fft_init(&r->fcn, FCN); fft_init(&r->fng, NG);
+    r->fcp = malloc(sizeof(float) * FCROWS * FCW);
+    cpx **q[5] = {&r->e, &r->z, &r->g, &r->sp, &r->Hf};      /* e: a stretch searched; the others: one window */
+    r->w1 = calloc(NF, sizeof(cpx)); r->w2 = calloc(FCN, sizeof(cpx)); r->w3 = calloc(RXMAX, sizeof(cpx)); r->w4 = calloc(RXMAX, sizeof(cpx));
+    for (int i = 0; i < 5; i++) *q[i] = calloc(i ? LEN : RXMAX, sizeof(cpx));
+    r->ph = calloc(LEN, sizeof(float)); r->r = calloc(LEN, sizeof(float)); r->tmp = calloc(RXMAX, sizeof(float)); r->pow = calloc(RXMAX, sizeof(float));
     r->bad = calloc(RXMAX + LEN, 1);
-    make_filter(r, 0, 12, 2401); make_filter(r, 1, 60, 601); make_filter(r, 2, 300, 301); make_filter(r, 3, 30, 901);
+    make_filter(r, 0, 12, 2401); make_filter(r, 1, 60, 601);
+    for (int w = 0; w < 2; w++) {
+        r->filt3[w] = malloc(sizeof(cpx) * NG);
+        for (int k = 0; k < NG; k++) {
+            const int q = k < NG / 2 ? k : k - NG;
+            double re = 0, im = 0;                           /* what a sum of 8 does at this frequency */
+            for (int i = 0; i < 8; i++) { re += cos(2 * M_PI * q * i / NF); im += sin(2 * M_PI * q * i / NF); }
+            const double u = re * re + im * im;
+            const cpx c = {(float)(8 * re / u), (float)(-8 * im / u)};
+            r->filt3[w][k] = cmul(r->filt[w][q < 0 ? NF + q : q], c);
+        }
+    }
+    free(r->filt[0]); free(r->filt[1]); r->filt[0] = r->filt[1] = NULL; fft_free(&r->fnf);    /* the long tables have done their work */
+    free(r->w1); r->w1 = calloc(FCN, sizeof(cpx));
     for (int b = 0; b < NBANK; b++) { r->rank[b] = rank[b]; r->bw[b] = take(&p, (size_t)rank[b]); r->bu[b] = take(&p, (size_t)rank[b] * NCAR); }
     for (int i = 0; i < 480; i++) r->hann480[i] = (float)(0.5 - 0.5 * cos(2 * M_PI * i / 479));
     for (int i = 0; i < 1920; i++) r->hann1920[i] = (float)(0.5 - 0.5 * cos(2 * M_PI * i / 1919));
@@ -986,13 +1171,13 @@ static void rx_open(escher_t *m, const float *p, const int32_t *rank) {
 
 static void rx_close(escher_t *m) {
     rx_t *r = m->rx;
-    rfft_free(&r->rlen); rfft_free(&r->rper); rfft_free(&r->rlow); free(r->low3); free(r->basis3); fft_free(&r->fnf); fft_free(&r->fnfs); fft_free(&r->f480); fft_free(&r->fcn);
+    rfft_free(&r->rlen); rfft_free(&r->rper); rfft_free(&r->rlow); free(r->low3); fft_free(&r->f120); fft_free(&r->f480); fft_free(&r->fcn); fft_free(&r->fng);
     audio_close(&r->au);
-    for (int i = 0; i < 4; i++) free(r->filt[i]);
+    free(r->filt3[0]); free(r->filt3[1]);
     for (int i = 0; i < NSHAPE; i++) free(r->shape[i]);
     free(r->pwave); free(r->w1); free(r->w2); free(r->w3); free(r->w4);
-    free(r->z); free(r->e); free(r->g); free(r->sp); free(r->sent); free(r->Hf);
-    free(r->ph); free(r->r); free(r->tmp); free(r->pow); free(r->bad); free(r->buf); free(r->cln); free(r->mk); free(r);
+    free(r->z); free(r->e); free(r->g); free(r->sp); free(r->Hf);
+    free(r->fcp); free(r->ph); free(r->r); free(r->tmp); free(r->pow); free(r->bad); free(r->buf); free(r->cln); free(r->mk); free(r);
 }
 
 /* The lock is kept for most of a second after the signal goes, as it may only
@@ -1003,7 +1188,7 @@ static void rx_close(escher_t *m) {
  * lock that may be a mistake. A transmission ends with 300 ms of no sound at
  * all, far below what any microphone gives: pilots that go after that mean that
  * it is over. snr: of the values, mean log10. */
-#define SURE 6                /* steps */
+#define SURE 6                /* steps of 2 frames; a step of the tracker counts for STEP / 2 */
 #define SURE_STRONG 4
 #define SURE_NEW 3
 #define SURE_OVER 2
@@ -1016,11 +1201,12 @@ static void gate(rx_t *r, int got, float snr, float *out, int n) {
     if (n && e < NOTHING * (float)n) r->over = 1;
     else if (!gone && r->gone == 0) r->over = 0;
     if (r->over) sure = SURE_OVER;
-    if (gone) r->gone = r->gone + 1 < SURE ? r->gone + 1 : SURE;
+    const int u = STEP / 2;
+    if (gone) r->gone = r->gone + u < SURE ? r->gone + u : SURE;
     else {
         /* a new lock's first look is at half a second, which may be the end of the last transmission */
-        if (!r->fresh) r->gone = r->gone > 2 ? r->gone - 2 : 0;
-        r->usual += 0.1f * (r->now - r->usual); r->proven++;
+        if (!r->fresh) r->gone = r->gone > 2 * u ? r->gone - 2 * u : 0;
+        r->usual += (1 - powf(0.9f, (float)u)) * (r->now - r->usual); r->proven += u;
     }
     r->fresh = 0;
     if (r->gone >= sure && !r->mute) { r->mute = 1; r->gone = SURE; }
@@ -1036,6 +1222,7 @@ void escher_rx_reset(escher_t *m) {
     rx_t *r = m->rx;
     r->base = r->have = r->done = r->upto = 0; r->locked = 0; r->tried = 0; r->ended = -(SEARCH[1] + WIN) * H;
     r->next_search = (SEARCH[0] + 1) * H;
+    for (int i = 0; i < FCROWS; i++) r->fcat[i] = -1;
     r->call[0] = r->grid[0] = 0;
     id_reset(&r->id);
     audio_reset(&r->au);
@@ -1047,7 +1234,7 @@ static int receive(escher_t *m, const float *in, int n, float *out, int audio) {
     int nout = 0, room = ESCHER_RX_MAX_OUT(n) - STEP * ESCHER_SPEECH_FRAME;
     if (r->audio != audio) { r->audio = audio; escher_rx_reset(m); }
     if (r->have + n > r->cap) {
-        r->cap = r->have + n + 4 * RXMAX;
+        r->cap = r->have + n + RXMAX;
         r->buf = realloc(r->buf, sizeof(cpx) * (size_t)r->cap); r->cln = realloc(r->cln, sizeof(cpx) * (size_t)r->cap); r->mk = realloc(r->mk, (size_t)r->cap);
     }
     if (audio) r->have += audio_front(&r->au, in, n, r->buf + r->have);
@@ -1061,7 +1248,7 @@ static int receive(escher_t *m, const float *in, int n, float *out, int audio) {
             r->tried = end;
             if (look(r, end, &h, &at)) { start(m, end, &h, at); dec_reset(m); r->due = -1; r->usual = 2; r->over = r->proven = 0;
                 r->mute = end - r->ended < (SEARCH[1] + WIN) * H; r->gone = r->mute ? SURE : 0; r->vol = r->mute ? 0 : 1; }
-            else r->next_search += 4 * H;
+            else r->next_search += EVERY * H;
             continue;
         }
         if (r->t0 + (double)(r->fr + WIN) * H * (1 + r->ppm) + 20 > (double)now) break;

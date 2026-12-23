@@ -6,6 +6,7 @@
  * holds our band (re) and the band just above it (im) in place of I/Q. */
 #define NFIR 301
 #define QUIET 361             /* samples over which the noise is measured (15 ms) */
+#define QUIET3 121            /* the same at every third sample */
 #define FLOOR 1e-3f           /* the least noise there can be, against the signal's 1 rad */
 #define SLOT 0.0057f          /* share of a click's energy in one value's slot */
 #define ROUNDS 6              /* of looking for clicks */
@@ -20,7 +21,7 @@ typedef struct {
     cpx *wave[NLOW];          /* the pilots' phase behind each of the low cuts */
     cpx *click, *clickab;     /* what one whole turn of phase does to the two bands */
     cpx *T, *E, *K, *V;
-    float *sum1, *p0, *b0, *n0, *k, *kb, *e, *w, *ours_p, *c, *t, *hits;
+    float *sum1, *p0, *b0, *n0, *k, *kb, *e, *w, *ours_p, *c, *t;
     float extra[WIN];
 } audio_t;
 
@@ -46,9 +47,9 @@ static void audio_reset(audio_t *a) {
 }
 
 static void audio_open(audio_t *a, const rfft_t *rlen, const rfft_t *rper, const cpx *pwave, cpx *const *shape) {
-    float **f[11] = {&a->p0, &a->b0, &a->n0, &a->k, &a->kb, &a->e, &a->w, &a->ours_p, &a->c, &a->t, &a->hits};
+    float **f[10] = {&a->c, &a->t, &a->p0, &a->b0, &a->n0, &a->k, &a->kb, &a->e, &a->w, &a->ours_p};
     cpx **q[6] = {&a->click, &a->clickab, &a->T, &a->E, &a->K, &a->V};
-    for (int i = 0; i < 11; i++) *f[i] = calloc(RXMAX, sizeof(float));
+    for (int i = 0; i < 10; i++) *f[i] = calloc(i < 2 ? RXMAX : LEN / 3, sizeof(float));   /* the last eight: a window at a third of the rate */
     for (int i = 0; i < 6; i++) *q[i] = calloc(LEN / 2 + 1, sizeof(cpx));
     make_band(a->ours, 230, 2240); make_band(a->above, 2350, 2850);
     double sa = 0, so = 0;
@@ -60,7 +61,7 @@ static void audio_open(audio_t *a, const rfft_t *rlen, const rfft_t *rper, const
         memcpy(a->t, s ? a->above : a->ours, sizeof(float) * NFIR);
         rfft(rlen, a->t, a->V);
         cpx *c = s ? a->clickab : a->click;
-        for (int k = 1; k <= LEN / 2; k++) c[k].im = -(float)LEN / (float)k * sqrtf(a->V[k].re * a->V[k].re + a->V[k].im * a->V[k].im);
+        for (int k = 1; k <= LEN / 2; k++) c[k].im = -(float)(LEN / 3) / (float)k * sqrtf(a->V[k].re * a->V[k].re + a->V[k].im * a->V[k].im);
     }
     for (int j = 0; j < NLOW; j++) {
         double p[NSHAPE];
@@ -81,9 +82,9 @@ static void audio_open(audio_t *a, const rfft_t *rlen, const rfft_t *rper, const
 }
 
 static void audio_close(audio_t *a) {
-    float *f[11] = {a->p0, a->b0, a->n0, a->k, a->kb, a->e, a->w, a->ours_p, a->c, a->t, a->hits};
+    float *f[10] = {a->p0, a->b0, a->n0, a->k, a->kb, a->e, a->w, a->ours_p, a->c, a->t};
     cpx *q[6] = {a->click, a->clickab, a->T, a->E, a->K, a->V};
-    for (int i = 0; i < 11; i++) free(f[i]);
+    for (int i = 0; i < 10; i++) free(f[i]);
     for (int i = 0; i < 6; i++) free(q[i]);
     for (int i = 0; i < NLOW; i++) free(a->wave[i]);
 }
@@ -103,15 +104,15 @@ static int audio_front(audio_t *a, const float *x, int n, cpx *out) {
 
 /* Noise around each sample: squares of the band above, smoothed by a raised
  * cosine, which a sum and a turning sum do in one go. */
-static void noise_at(const float *b, int stride, int n, float *out) {
-    const int m = QUIET / 2;
-    const double th = 2 * M_PI / (QUIET + 1), cr = cos(th), ci = sin(th), er = cos(th * (QUIET + 1)), ei = sin(th * (QUIET + 1));
+static void noise_at(const float *b, int stride, int n, int quiet, float *out) {
+    const int m = quiet / 2;
+    const double th = 2 * M_PI / (quiet + 1), cr = cos(th), ci = sin(th), er = cos(th * (quiet + 1)), ei = sin(th * (quiet + 1));
     double s = 0, o = 0, re = 0, im = 0, ore = 0, oim = 0;
-    for (int i = -m; i < n; i++) {                           /* window i-m .. i+m, weights 1 - cos(th * (1 .. QUIET)) */
+    for (int i = -m; i < n; i++) {                           /* window i-m .. i+m, weights 1 - cos(th * (1 .. quiet)) */
         double in = i + m < n ? (double)b[(i + m) * stride] * b[(i + m) * stride] : 0, one = i + m < n, r;
         double gone = i - m - 1 >= 0 ? (double)b[(i - m - 1) * stride] * b[(i - m - 1) * stride] : 0, left = i - m - 1 >= 0;
         s += in - gone; o += one - left;
-        /* the oldest had weight angle th; everything turns back by one step, the new one enters at th * QUIET */
+        /* the oldest had weight angle th; everything turns back by one step, the new one enters at th * quiet */
         re -= gone * cr; im -= gone * ci; ore -= left * cr; oim -= left * ci;
         r = re * cr + im * ci; im = im * cr - re * ci; re = r;
         r = ore * cr + oim * ci; oim = oim * cr - ore * ci; ore = r;
@@ -122,9 +123,9 @@ static void noise_at(const float *b, int stride, int n, float *out) {
 }
 
 /* Of the signal itself, RMS, in n samples of the stream. Uses t and c. */
-static float loudness(audio_t *a, const cpx *y, int n) {
+static float loudness(audio_t *a, const cpx *y, int n, int quiet) {
     double all = 0, p = 0, q = 0, se = 0;
-    noise_at(&y[0].im, 2, n, a->t);
+    noise_at(&y[0].im, 2, n, quiet, a->t);
     for (int i = 0; i < n; i++) all += (double)y[i].re * y[i].re + (double)a->t[i] * a->t[i];
     float lo = (float)(1e-9 * all / n + 1e-30);
     for (int i = 0; i < n; i++) a->c[i] = a->t[i] + lo;
@@ -142,7 +143,7 @@ static hit_t acquire_audio(audio_t *a, const rfft_t *rper, const cpx *y, int n) 
     static float acc[PER], c[PER], s2[PER];
     static cpx A[PER / 2 + 1], C[PER / 2 + 1];
     hit_t best = {-1, 0, 0, 0, 1};
-    float lv = loudness(a, y, n);
+    float lv = loudness(a, y, n, QUIET);
     memset(acc, 0, sizeof acc);
     for (int i = 0; i < n; i++) acc[i % PER] += y[i].re / lv / (a->t[i] / (lv * lv) + FLOOR);
     rfft(rper, acc, A);

@@ -34,10 +34,10 @@ and receive loops, is in [using_escher.md](using_escher.md).
 | Header | `c/escher.h`: plain C, usable from C++ as it is |
 | Language | C99 |
 | Depends on | the C library and its maths library (`-lm`), nothing else |
-| Weights | `weights/escher.bin`, 16.9 MB, loaded by `escher_open` at run time |
-| Memory | about 72 MB per open handle (`escher_t`) |
+| Weights | `weights/escher.bin`, 16.9 MB, or `weights/escher_lite.bin` (Escher Lite), 4.6 MB, loaded by `escher_open` at run time |
+| Memory | about 69 MB per open handle (`escher_t`), 21 MB with Escher Lite |
 | Start-up | `escher_open` takes about 0.1 s |
-| Speed | receiving 4.5× faster than real time and transmitting 11× on a 2018 desktop CPU, one core |
+| Speed | receiving 7× faster than real time and transmitting 11× on a 2018 desktop CPU, one core; Escher Lite 16× and 90× |
 | Machines | any with little-endian floats (x86, x86-64, ARM, ARM64), as the weights are read as they are stored. Windows, macOS and Linux are built and tested by the CI |
 | Licence | MIT, the weights included ([LICENSE](../LICENSE)) |
 
@@ -555,8 +555,8 @@ handle, one receiver per process.
 ## Shipping the weights
 
 The library does not contain the weights: `escher_open` reads them from a file, once,
-into memory, and the file is not used again. Transmitter and receiver must use the
-same file.
+into memory, and the file is not used again. Transmitter and receiver may
+use different sizes: `escher.bin` and `escher_lite.bin` send the same signal.
 
 | Program | Put `escher.bin` |
 |---|---|

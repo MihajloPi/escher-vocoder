@@ -95,7 +95,8 @@ On a receiver with a 5 dB noise figure, 37 dB-Hz is about 0.06 µV at 50 Ω and
   a CRC so that noise is never shown as a callsign.
 - **Ends cleanly.** The end of a transmission is marked in the signal, and the
   receiver goes quiet instead of turning noise into speech-like sounds.
-- **Plain C99, no dependencies,** one 17 MB weights file.
+- **Plain C99, no dependencies,** one weights file: 17 MB, or 4.6 MB for
+  [Escher Lite](#escher-lite-the-same-signal-on-a-small-processor).
 
 ## Measured on the bench, against RADE BBFM and FM
 
@@ -123,9 +124,62 @@ timing and tuning, which no real receiver knows. On strong signals RADE BBFM sco
 PESQ, about 2.7 against 2.5, but PESQ is known to judge neural vocoders unreliably: in a
 first blind listening test at 55 dB-Hz, Escher was preferred in 13 of 20 pairs (one
 listener). Escher is the larger of the two: about 15 million weights against 2.7 million,
-and about 20 times the processing to receive, still only a tenth of one core of a recent
+and about 10 times the processing to receive, still only a twentieth of one core of a recent
 Mac. Method, word errors, impairments, the listening test, processing and limits:
 [docs/comparison.md](docs/comparison.md).
+
+## Escher Lite: the same signal on a small processor
+
+Escher Lite is a second, smaller pair of networks for the same signal on the air. It is meant
+for small processors. You choose the size by the weights file you load; the C library is the same.
+
+| Weights file | Transmitter | Receiver | File size |
+|---|---|---|---|
+| `weights/escher.bin` | 4.1 M weights | 11.1 M weights | 17 MB |
+| `weights/escher_lite.bin` | 0.4 M weights | 2.6 M weights | 4.6 MB |
+
+**Mix and match.** Both sizes send and receive the same signal, so any station understands any
+other: a Lite handheld can talk to a full Escher station and back, with nothing to set. The
+receiver decides most of the sound; the Lite transmitter costs almost nothing.
+
+### Quality for each pairing
+
+![Speech quality over signal strength for each pairing](docs/lite/pesq.png)
+
+PESQ against the original recording, simulated channel, received from I/Q, six voices kept out
+of training (higher is better):
+
+| Transmitter → receiver | 60 dB-Hz | 43 | 37 | 34 | 31 | 43, fading 13 Hz |
+|---|---|---|---|---|---|---|
+| Escher → Escher | 2.60 | 2.45 | 2.24 | 2.00 | 1.63 | 2.44 |
+| Lite → Escher | 2.59 | 2.42 | 2.21 | 1.98 | 1.58 | 2.40 |
+| Escher → Lite | 2.35 | 2.28 | 2.14 | 1.86 | 1.53 | 2.23 |
+| **Lite → Lite** | 2.35 | 2.28 | 2.12 | 1.90 | 1.51 | 2.27 |
+| RADE BBFM, ideal sync | 2.46 | 2.28 | 1.23 | 1.07 | 1.04 | 1.65 |
+
+Lite is about the size of RADE BBFM. On strong signals the two score alike; on weak and fading
+signals Lite keeps working where RADE BBFM stops, as full Escher does.
+
+### Processing
+
+One core of an Apple M5 Max, this C library, milliseconds of processing per second of speech:
+
+| | Escher | Lite | Lite needs |
+|---|---|---|---|
+| Transmit, the network | 15.2 | 2.0 | about 1/8 |
+| Receive, the network | 42.6 | 8.6 | about 1/5 |
+| Receive, all of it, signal locked | 50.6 | 19.9 | about 2/5 |
+| Searching for a signal | 20.5 | 20.3 | the same |
+| Memory | 69 MB | 21 MB | about 1/3 |
+
+Listen, at the same signal as the samples at the top of this page:
+
+| | Escher | Escher Lite |
+|---|---|---|
+| Low-voiced man, 37 dB-Hz | [WAV](docs/audio/low_voiced_man_37dB_escher.wav) | [WAV](docs/audio/low_voiced_man_37dB_lite.wav) |
+| Low-voiced man, 34 dB-Hz | [WAV](docs/audio/low_voiced_man_34dB_escher.wav) | [WAV](docs/audio/low_voiced_man_34dB_lite.wav) |
+| Japanese woman, 37 dB-Hz | [WAV](docs/audio/japanese_woman_37dB_escher.wav) | [WAV](docs/audio/japanese_woman_37dB_lite.wav) |
+| Japanese woman, 34 dB-Hz | [WAV](docs/audio/japanese_woman_34dB_escher.wav) | [WAV](docs/audio/japanese_woman_34dB_lite.wav) |
 
 ## The signal
 
@@ -214,9 +268,14 @@ is [docs/using_escher.md](docs/using_escher.md).
 
 ### Speed
 
-One core of an Apple M5 Max receives at about 11 times real time and transmits
-at about 60 times, with 72 MB of memory. One core of an AMD Ryzen 5 2600 (2018)
-receives at about 4.5 times real time and transmits at about 11 times.
+One core, times real time:
+
+| | Escher, receive | transmit | Lite, receive | transmit |
+|---|---|---|---|---|
+| Apple M5 Max | 20 | 60 | 50 | 350 |
+| AMD Ryzen 5 2600 (2018) | 7 | 11 | 16 | 90 |
+
+Escher takes 69 MB of memory, Lite 21 MB.
 
 ## Documentation
 
@@ -264,8 +323,10 @@ say nothing about who can talk to whom.
 |---|---|
 | `c/escher.h`, `c/escher.c` | the library; `escher.c` includes `rx.inc` (receiver), `audio.inc` (receiver for FM radio audio) and `ident.inc` (callsign) |
 | `c/escher_cli.c` | the command-line tool |
+| `c/speed_test.c` | times the parts of the library on your machine |
 | `c/radiosim.h`, `c/radiosim.c` | a simulated VHF/UHF link and ordinary FM voice, for tests; not part of the library |
 | `weights/escher.bin` | the trained networks, 8-bit |
+| `weights/escher_lite.bin` | the smaller networks of Escher Lite, 8-bit |
 | `CMakeLists.txt`, `cmake/` | builds all of it; the CMake package and pkg-config file for installing the library |
 | `desktop/` | the desktop app for Windows, macOS and Linux (C++, Dear ImGui, miniaudio) |
 | `app/` | the Mac app (SwiftUI), and the voices that both apps play |

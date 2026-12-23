@@ -208,7 +208,7 @@ escher-desktop [--weights FILE] [--selftest [SECONDS]]
 
 | Option | |
 |---|---|
-| `--weights FILE` | another weights file (otherwise `escher.bin` next to the program) |
+| `--weights FILE` | another weights file, for example `escher_lite.bin` (otherwise `escher.bin` next to the program) |
 | `--selftest [SECONDS]` | no window and no sound: SECONDS (10) of the first voice through transmitter, link and receiver, as fast as it goes. Prints the lock, strength, offset and callsign every second, then the speed, and `PASS` (exit 0) if it locked, read the callsign and grid sent, and gave speech; else `FAIL` (exit 1). `ctest` runs this. |
 | `--help` | the usage |
 
@@ -275,5 +275,6 @@ To add a voice for good, put a WAV file into `app/voices` and build again (or in
 
 `app/` holds the original Mac app, written in SwiftUI with AVAudioEngine:
 `app/build.sh weights/escher.bin` builds `build/Escher.app`. It has the same
-controls and does the same, in a fixed native window. The desktop app is its port to
+controls and does the same, in a fixed native window, and also has switches for Escher or
+Escher Lite at each end. The desktop app is its port to
 all three systems; `desktop/engine.cpp` follows `app/Engine.swift` step by step.
