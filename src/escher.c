@@ -415,6 +415,7 @@ struct Receiver;
 struct Escher {
   float* weights;
   int edim, en1, en2, ddim, dn1, dn2, mult, delay;
+  int ddim2, big; /* decoder width at 100 frames/s; the widest of all */
   FftPlan f640;
   float win[kAwin];
   float* scratch;
@@ -477,7 +478,7 @@ static void EncReset(Escher* m) {
 void EscherEncodeFrame(Escher* m, const float* speech, float* sym) {
   int d = m->edim;
   Cpx tin[kAwin], tout[kAwin];
-  float* x = m->scratch + 3 * (size_t)m->ddim * (m->mult + 2);
+  float* x = m->scratch + 3 * (size_t)m->big * (m->mult + 2);
   for (int h = 0; h < kRatio; h++) {
     memmove(m->abuf, m->abuf + kHop, sizeof(float) * (kAwin - kHop));
     memcpy(m->abuf + kAwin - kHop, speech + h * kHop, sizeof(float) * kHop);
@@ -583,17 +584,17 @@ static void DecReset(Escher* m) {
   for (int i = 0; i < m->dn1; i++)
     memset(m->db1[i].hist, 0, sizeof(float) * kDwk * m->ddim);
   for (int i = 0; i < m->dn2; i++)
-    memset(m->db2[i].hist, 0, sizeof(float) * kDwk * m->ddim);
+    memset(m->db2[i].hist, 0, sizeof(float) * kDwk * m->ddim2);
 }
 
 enum { kDmax = 4 }; /* frames decoded at a time, at most */
 /* n frames of kNv values and kNc log10 SNRs -> speech. */
 static int DecodeFrames(Escher* m, const float* sym, const float* csi, int n,
                         float* out) {
-  int d = m->ddim, nout = 0, nh = n * kRatio;
-  float *lat = m->dwork, *xs = lat + (size_t)kDmax * d,
+  int d1 = m->ddim, d = m->ddim2, nout = 0, nh = n * kRatio;
+  float *lat = m->dwork, *xs = lat + (size_t)kDmax * d1,
         *work = xs + (size_t)kDmax * kRatio * d;
-  float* o = m->scratch + 3 * (size_t)d * (m->mult + 2) + 2 * d;
+  float* o = m->scratch + 3 * (size_t)m->big * (m->mult + 2) + 2 * m->big;
   Cpx spec[kAwin], tm[kAwin];
   for (int f = 0; f < n; f++) {
     memmove(m->dhist[0], m->dhist[1], sizeof(float) * 2 * 3 * kNc);
@@ -601,14 +602,14 @@ static int DecodeFrames(Escher* m, const float* sym, const float* csi, int n,
     for (int i = 0; i < kNc; i++)
       m->dhist[2][2 * kNc + i] = 0.5f * csi[f * kNc + i];
     for (int t = 0; t < 3; t++)
-      Matvec(m->d_inp + (size_t)t * d * 3 * kNc, t == 0 ? m->d_inpb : NULL,
-             m->dhist[t], lat + (size_t)f * d, d, 3 * kNc);
+      Matvec(m->d_inp + (size_t)t * d1 * 3 * kNc, t == 0 ? m->d_inpb : NULL,
+             m->dhist[t], lat + (size_t)f * d1, d1, 3 * kNc);
   }
   for (int i = 0; i < m->dn1; i++) BlockSteps(&m->db1[i], lat, n, work);
   for (int f = 0; f < n; f++)
     for (int h = 0; h < kRatio; h++)
-      Matvec(m->d_up + (size_t)h * d * d, m->d_upb, lat + (size_t)f * d,
-             xs + (size_t)(f * kRatio + h) * d, d, d);
+      Matvec(m->d_up + (size_t)h * d * d1, m->d_upb, lat + (size_t)f * d1,
+             xs + (size_t)(f * kRatio + h) * d, d, d1);
   for (int i = 0; i < m->dn2; i++) BlockSteps(&m->db2[i], xs, nh, work);
   for (int h = 0; h < nh; h++) {
     float* x = xs + (size_t)h * d;
@@ -835,7 +836,11 @@ Escher* EscherOpen(const char* path) {
   FILE* f = fopen(path, "rb");
   if (!f) return NULL;
   int32_t h[10], nb, rank[kNbank];
-  if (fread(h, 4, 10, f) != 10 || memcmp(h, "ESCH", 4) || h[1] != 2 ||
+  /* version 3 (Escher Lite): one more number, the decoder's width at 100
+   * frames/s */
+  int32_t d2 = 0;
+  if (fread(h, 4, 10, f) != 10 || memcmp(h, "ESCH", 4) ||
+      (h[1] != 2 && h[1] != 3) || (h[1] == 3 && fread(&d2, 4, 1, f) != 1) ||
       fread(&nb, 4, 1, f) != 1 || nb != kNbank ||
       fread(rank, 4, kNbank, f) != kNbank) {
     fclose(f);
@@ -850,16 +855,18 @@ Escher* EscherOpen(const char* path) {
   m->dn2 = h[7];
   m->mult = h[8];
   m->delay = h[9];
-  size_t e = (size_t)m->edim, d = (size_t)m->ddim, u = (size_t)m->mult,
-         smooth = 0;
+  m->ddim2 = d2 ? d2 : m->ddim;
+  size_t e = (size_t)m->edim, d1 = (size_t)m->ddim, d = (size_t)m->ddim2,
+         u = (size_t)m->mult, smooth = 0;
   for (int i = 0; i < kNbank; i++) smooth += (size_t)rank[i] * (kNcar + 1);
   size_t eb = e * (kDwk + 5) + 2 * e * e * u + e * u,
+         db1 = d1 * (kDwk + 5) + 2 * d1 * d1 * u + d1 * u,
          db = d * (kDwk + 5) + 2 * d * d * u + d * u;
   size_t n = 3 * e * kNfeat + e + (size_t)(m->en1 + m->en2) * eb + 3 * e * e +
-             e + 2 * e + 2 * kNc * e + 2 * kNc + 3 * d * 3 * kNc + d +
-             (size_t)(m->dn1 + m->dn2) * db + 3 * d * d + d + 2 * d +
-             2 * kNbin * d + 2 * kNbin + (kPbins + 2 * kNbin + 1) * (d + 1) +
-             smooth;
+             e + 2 * e + 2 * kNc * e + 2 * kNc + 3 * d1 * 3 * kNc + d1 +
+             (size_t)m->dn1 * db1 + (size_t)m->dn2 * db + 3 * d * d1 + d +
+             2 * d + 2 * kNbin * d + 2 * kNbin +
+             (kPbins + 2 * kNbin + 1) * (d + 1) + smooth;
   m->weights = malloc(n * sizeof(float));
   if (!m->weights || !ReadTables(f, m->weights, n)) {
     fclose(f);
@@ -881,14 +888,14 @@ Escher* EscherOpen(const char* path) {
   m->e_nb = Take(&p, e);
   m->e_out = Take(&p, 2 * kNc * e);
   m->e_outb = Take(&p, 2 * kNc);
-  m->d_inp = Take(&p, 3 * d * 3 * kNc);
-  m->d_inpb = Take(&p, d);
+  m->d_inp = Take(&p, 3 * d1 * 3 * kNc);
+  m->d_inpb = Take(&p, d1);
   m->db1 = calloc((size_t)m->dn1, sizeof(Block));
   for (int i = 0; i < m->dn1; i++) BlockInit(&m->db1[i], &p, m->ddim, m->mult);
-  m->d_up = Take(&p, 3 * d * d);
+  m->d_up = Take(&p, 3 * d * d1);
   m->d_upb = Take(&p, d);
   m->db2 = calloc((size_t)m->dn2, sizeof(Block));
-  for (int i = 0; i < m->dn2; i++) BlockInit(&m->db2[i], &p, m->ddim, m->mult);
+  for (int i = 0; i < m->dn2; i++) BlockInit(&m->db2[i], &p, m->ddim2, m->mult);
   m->d_nw = Take(&p, d);
   m->d_nb = Take(&p, d);
   m->d_out = Take(&p, 2 * kNbin * d);
@@ -901,9 +908,13 @@ Escher* EscherOpen(const char* path) {
   m->d_voib = Take(&p, 1);
   m->hq = calloc(2 * kNbin + kPbins, sizeof(float));
   size_t big = d > e ? d : e;
+  if (d1 > big) big = d1;
+  m->big = (int)big;
   m->scratch = calloc(3 * big * (u + 2) + 3 * big + 2 * kNbin, sizeof(float));
   m->e3 = calloc(3 * e, sizeof(float));
-  m->dwork = calloc(kDmax * d + kDmax * kRatio * d * (3 + u), sizeof(float));
+  m->dwork =
+      calloc(kDmax * d1 + kDmax * kRatio * d + kDmax * kRatio * big * (2 + u),
+             sizeof(float));
   FftInit(&m->f640, kAwin);
   for (int i = 0; i < kAwin; i++)
     m->win[i] = (float)(0.5 - 0.5 * cos(2.0 * M_PI * i / kAwin));

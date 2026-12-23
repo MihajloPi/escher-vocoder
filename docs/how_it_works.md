@@ -64,7 +64,7 @@ into the phase, so every FM transmitter (with a suitable input, see
 | Slot frequencies | 408 to 2,058 Hz, 16.7 Hz apart |
 | Pilot pattern | repeats every 16 frames (480 ms) |
 | Callsign block | 160 bits, 2 per frame: every 80 frames (2.4 s) |
-| Receiver step | 2 frames (60 ms), in a window of 16 frames (480 ms) |
+| Receiver step | 4 frames (120 ms), in a window of 16 frames (480 ms) |
 
 ## The encoder: speech to 44 numbers
 
@@ -91,6 +91,10 @@ The encoder runs once per frame on 480 speech samples (`EscherEncodeFrame`;
 
 The encoder has 4.1 million weights, the decoder 11.0 million and the receiver's
 carrier smoothers 0.4 million: 15.5 million in all, stored as 8-bit numbers.
+
+**Escher Lite** has the same structure with smaller networks, for the same signal: the
+encoder has 0.4 million weights, and the receiving side 2.6 million. Its decoder is also
+narrower at 100 frames a second (128) than at 33 (256).
 
 **Input level.** The encoder works on log spectra, so the level of the speech
 matters to what it hears, but not to how strong the signal is: the transmitter
@@ -166,7 +170,7 @@ samples is shown as `blanked` in the status.
 Every 120 ms of new signal, the receiver looks at the last 630 ms, and if nothing
 is found there, at the last 1.23 s.
 
-1. **Carrier.** The stretch is cut into 80 ms pieces every 20 ms, each transformed
+1. **Carrier.** The stretch is cut into 80 ms pieces every 40 ms, each transformed
    (3.1 Hz resolution). For each of 17 drift rates from −120 to +120 Hz per second,
    the power is added up along the slanted line that a drifting carrier would
    follow. The strongest peak that also stands out from its surroundings (±200 Hz)
@@ -187,8 +191,8 @@ pass for its carrier.
 
 ### Tracking
 
-Once locked, the receiver solves a **window** of 16 frames (480 ms) every 2 frames
-(60 ms). Each window starts from the previous one's answer, moved on by 2 frames,
+Once locked, the receiver solves a **window** of 16 frames (480 ms) every 4 frames
+(120 ms). Each window starts from the previous one's answer, moved on by 4 frames,
 so most of the work is refining what is already nearly known.
 
 1. **Prepare.** The window's samples are taken at the estimated frame timing and
@@ -234,7 +238,7 @@ so most of the work is refining what is already nearly known.
      another timing (more than 8 samples off) or another frequency (more than 60 Hz
      off), that is another station, or the same one again after a gap, and the
      receiver locks to it.
-7. **Hand over.** The two frames before the last of the window (so with one frame
+7. **Hand over.** The four frames before the last of the window (so with one frame
    still after them) go to the decoder with their SNRs. If the window was too weak,
    the decoder is told that it knows nothing about these frames. After a new lock
    in the middle of a transmission, frames are dropped or silent frames inserted
@@ -263,7 +267,8 @@ left to follow, and the rest becomes a linear problem. The differences from I/Q:
 - **Clicks.** Below its threshold, an FM radio's discriminator slips whole turns of
   phase, which you hear as clicks. Each one adds a known shape to both bands. The
   receiver finds them (up to six rounds, each with a detector matched to that
-  shape) and takes them out before solving.
+  shape) and takes them out before solving. This and the next step work at a third of
+  the sample rate.
 - **Solve.** Least squares by conjugate gradients, with each sample weighted by its
   noise, in three passes: at first the voice is unknown, so its slots are left out.
   What remains in the empty slots shows how noisy it really is. That raises the
@@ -310,12 +315,12 @@ output has a gate:
 - A step counts as **gone** if its frames could not be received, or the pilots are
   weak, or they fit less than half as well as usual, or the values are on average
   noisier than an SNR of about 0.5.
-- After 6 steps gone in a row (360 ms) the sound is turned off over 10 ms; after 4
-  steps (240 ms) if the signal had been strong, and 3 (180 ms) for a new lock, which
-  may be a mistake. It comes back once the signal has been good again for a step or two.
+- After 3 steps gone in a row (360 ms) the sound is turned off over 10 ms; after 2
+  steps (240 ms) if the signal had been strong, or for a new lock, which may be a
+  mistake. It comes back once the signal has been good again for a step or two.
 - **End of transmission.** `EscherTxEnd` sends 300 ms of complete silence, which no
   microphone gives. When the decoder's output is that silent, the receiver knows the
-  transmission is over and mutes after only 2 steps gone (120 ms). This is why a
+  transmission is over and mutes after only 1 step gone (120 ms). This is why a
   noise gate that makes complete silence between words must not come before the
   transmitter.
 - A new lock that comes less than about 1.7 s after the last one ended starts muted
@@ -358,36 +363,40 @@ The last callsign read stays in `EscherRxStatus` until `EscherRxReset`.
 
 ## Delay
 
-From mouth to ear, 278 ms, before sound cards, radios and computing time. The main
+From mouth to ear, about 340 ms, before sound cards, radios and computing time. The main
 parts are the encoder's 40 ms analysis window and 30 ms frames, the 60 ms lapped
 slots, the receiver handing over frames only once the frame after them has
-arrived and in steps of 60 ms, and the decoder's own windows. In a real-time
+arrived and in steps of 120 ms, and the decoder's own windows. In a real-time
 program add the sound cards' buffers and the speech kept queued ahead of the
 loudspeaker so that it never runs dry (120 to 160 ms in the apps).
+
+Compiling `escher.c` with `-DESCHER_RX_STEP=2` halves the step: 60 ms less delay for twice the
+receiver's work.
 
 ## The weights file
 
 `weights/escher.bin` (16.9 MB) holds both networks and the receiver's carrier
-smoothers. It is part of the definition of the signal: **both ends must use the
-same file**. Little-endian:
+smoothers. `weights/escher_lite.bin` (4.6 MB) holds the smaller ones of Escher Lite.
+Both were trained for the same signal, so each end may use either. Little-endian:
 
-| Field | Type | This file |
-|---|---|---|
-| magic | 4 bytes | `ESCH` |
-| version | int32 | 2 |
-| encoder width, blocks at 10 ms, blocks at 30 ms | 3 × int32 | 256, 4, 4 |
-| decoder width, blocks at 30 ms, blocks at 10 ms | 3 × int32 | 384, 3, 8 |
-| block expansion | int32 | 3 |
-| delay (not used by the C code) | int32 | 1920 |
-| number of carrier smoothers | int32 | 5 |
-| their ranks | 5 × int32 | 6, 22, 78, 286, 450 |
-| number of tables | int32 | 203 |
-| tables | | |
+| Field | Type | `escher.bin` | `escher_lite.bin` |
+|---|---|---|---|
+| magic | 4 bytes | `ESCH` | `ESCH` |
+| version | int32 | 2 | 3 |
+| encoder width, blocks at 10 ms, blocks at 30 ms | 3 × int32 | 256, 4, 4 | 64, 4, 4 |
+| decoder width, blocks at 30 ms, blocks at 10 ms | 3 × int32 | 384, 3, 8 | 256, 4, 6 |
+| block expansion | int32 | 3 | 3 |
+| delay (not used by the C code) | int32 | 1920 | 1920 |
+| decoder width at 10 ms (version 3 only) | int32 | (not in the file) | 128 |
+| number of carrier smoothers | int32 | 5 | 5 |
+| their ranks | 5 × int32 | 6, 22, 78, 286, 450 | the same |
+| number of tables | int32 | 203 | 194 |
+| tables | | | |
 
 Each table is `rows, cols, type` (3 × int32), then either `rows × cols` float32
 (type 32), or `rows` float32 scales and `rows × cols` int8 (type 8; value = scale of
 its row × int8). The tables are read one after the other into one array, in the
 order that `EscherOpen` takes them. `EscherOpen` returns NULL if anything does not
 match: a wrong magic or version, a short file, or a total that is not what the
-header implies. In memory everything becomes float32: about 62 MB, 72 MB in all with
-the working memory.
+header implies. In memory everything becomes float32: about 62 MB, 69 MB in all with
+the working memory (21 MB in all for Escher Lite).

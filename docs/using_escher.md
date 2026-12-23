@@ -29,8 +29,8 @@ For what happens inside, see [how_it_works.md](how_it_works.md).
 | Receiver input | I/Q pairs, interleaved floats, 24,000 pairs a second, any level; or an FM radio's audio at 24,000 samples a second |
 | Receiver output | speech, 16,000 samples a second |
 | Frame | 30 ms = 480 speech samples = 720 signal samples |
-| Weights | `weights/escher.bin`, the same file at both ends |
-| Memory | about 72 MB per `Escher` |
+| Weights | `weights/escher.bin`, or the smaller `weights/escher_lite.bin`; each end may use either |
+| Memory | about 69 MB per `Escher`, 21 MB with Escher Lite |
 
 ```c
 Escher *e = EscherOpen("escher.bin");
@@ -94,6 +94,11 @@ Ship `weights/escher.bin` (16.9 MB) with your program and give its path to
 `EscherOpen` uses `fopen`: on Windows, give it a path that the C library can open
 (the desktop app sets the UTF-8 code page in its manifest for this).
 
+For a small processor, ship `weights/escher_lite.bin` (Escher Lite, 4.6 MB) instead.
+Nothing else changes: the two files send the same signal, so the two ends may use
+different ones. The quality of each pairing is in the
+[README](../README.md#escher-lite-the-same-signal-on-a-small-processor).
+
 ## Rules
 
 1. **One `Escher` belongs to one thread at a time.** The transmitter and the
@@ -105,9 +110,9 @@ Ship `weights/escher.bin` (16.9 MB) with your program and give its path to
    each on its own `Escher`, are fine too. Several receivers, each on its own
    `Escher`, called in turn from one thread are fine as well: the shared memory is
    only scratch within a call.
-3. **Not on the real-time audio thread.** The receiver works in lumps: every 60 ms
-   of signal it solves a window, which took up to 30 ms on an Apple M5 Max and
-   80 ms on a 2018 desktop CPU (on average much less). Run it on a thread of its own
+3. **Not on the real-time audio thread.** The receiver works in lumps: every 120 ms
+   of signal it solves a window, which took up to about 50 ms on a 2018 desktop CPU
+   (on average much less). Run it on a thread of its own
    and keep speech queued ahead of the loudspeaker (see [Real time](#real-time)).
 4. **Resets.** Call `EscherTxReset` before each transmission and
    `EscherRxReset` after transmitting or after changing frequency, so that old
@@ -194,8 +199,8 @@ void EscherRxStatus(const Escher *e, EscherStatus *st);
 
 **`EscherRx`** takes `n` I/Q pairs (`2n` floats, I first), any number at a time,
 and returns the number of speech samples written to `out`. It returns 0 while
-there is no signal, and otherwise speech in lumps of 960 samples (two frames) after
-each 60 ms of signal. Right after a lock it catches up on the half second before
+there is no signal, and otherwise speech in lumps of 1920 samples (four frames) after
+each 120 ms of signal. Right after a lock it catches up on the half second before
 it, so the first call that returns speech may return more, and so may a call given
 a long stretch of signal at once.
 `out` needs room for `ESCHER_RX_MAX_OUT(n)` samples. When a signal ends, the lock is
@@ -407,8 +412,8 @@ audio input callback ──► ring buffer ──► worker thread ──► rin
 - **Rings, not locks, between the audio threads and the worker.** A ring with one
   writer and one reader and atomic indices (`desktop_app/ring.h`) never makes the audio
   thread wait.
-- **Keep speech queued ahead of the loudspeaker.** The receiver hands over 60 ms at
-  a time, sometimes 120 ms at once, and a step can take longer than usual. Start
+- **Keep speech queued ahead of the loudspeaker.** The receiver hands over 120 ms at
+  a time, and a step can take longer than usual. Start
   playing once 120 ms are queued (the apps keep 120 to 160 ms), play silence when the
   queue runs dry and start again once it has filled. If the queue grows beyond a
   few hundred ms (the sound card's clock is slower than the SDR's), drop the oldest.
@@ -421,9 +426,10 @@ audio input callback ──► ring buffer ──► worker thread ──► rin
 - **Priority.** Give the worker a high priority (Windows
   `THREAD_PRIORITY_ABOVE_NORMAL`, macOS `QOS_CLASS_USER_INTERACTIVE`).
 
-**Speed.** One core, receiving / transmitting: Apple M5 Max 11 / 60 times real time;
-AMD Ryzen 5 2600 (2018) 4.5 / 11 times. The receiver's slowest single step was 30 ms and
-80 ms on these.
+**Speed.** One core, receiving / transmitting: Apple M5 Max 20 / 60 times real time,
+Escher Lite 50 / 350; AMD Ryzen 5 2600 (2018) 7 / 11, Escher Lite 16 / 90. The
+receiver's slowest single step on the Ryzen was about 50 ms. `src/speed_test.c` measures
+your machine.
 
 ## Tests and measurements
 

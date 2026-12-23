@@ -25,6 +25,7 @@ iconutil -c icns "$SET" -o "$RES/AppIcon.icns"
 rm -rf "$RES/voices"; mkdir "$RES/voices"; cp "$HERE/../voices/"*.wav "$RES/voices/"
 # without arguments: the weights and sample of the last build
 if [ -n "$1" ]; then cp "$1" "$RES/escher.bin"; else cp "$OLD/Contents/Resources/escher.bin" "$RES/"; fi
+if [ -f "$HERE/../../weights/escher_lite.bin" ]; then cp "$HERE/../../weights/escher_lite.bin" "$RES/"; fi     # Escher Lite, for the Transmit and Receive switches
 if [ -n "$2" ]; then cp "$2" "$RES/sample.wav"; fi
 xattr -cr "$APP"
 codesign --force -s - "$APP" >/dev/null 2>&1 || echo "not signed"
