@@ -8,3 +8,4 @@ __pycache__/
 build/
 samples/
 !weights/escher.bin
+!weights/escher_lite.bin

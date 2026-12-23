@@ -105,12 +105,12 @@ car, was not tested.
 | | Escher | RADE BBFM |
 |---|---|---|
 | Weights | about 15 million (17 MB file, 8 bit) | about 2.7 million: encoder 0.94, decoder 0.90, FARGAN vocoder 0.82 |
-| Transmit, one core of an Apple M5 Max | 41 times real time | about 500 times real time |
-| Receive, same core | 11 times real time | about 200 times real time, without its modem |
+| Transmit, one core of an Apple M5 Max | 60 times real time | about 500 times real time |
+| Receive, same core | 20 times real time | about 200 times real time, without its modem |
 
-Escher is about 5 times larger and needs about 20 times more processing to receive.
+Escher is about 5 times larger and needs about 10 times more processing to receive.
 Both are far from the limits of a current phone or computer: receiving Escher takes about
-a tenth of one core. Escher's times are for this C library, including its receiver's
+a twentieth of one core. Escher's times are for this C library, including its receiver's
 search and tracking; RADE BBFM's for its networks in PyTorch and its FARGAN vocoder in C
 (from the Opus library), on one thread, without the time of its demodulator and
 synchronisation.

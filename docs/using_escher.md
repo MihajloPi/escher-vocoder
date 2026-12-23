@@ -12,7 +12,8 @@ side runs at 24,000 samples a second.
 - Ship `weights/escher.bin` with your program and give its path to `escher_open`,
   which returns NULL if it cannot read it. It is 16.9 MB, 8-bit, and becomes
   32-bit in memory.
-- **Both ends need the same weights file.**
+- For a small processor, ship `weights/escher_lite.bin` instead (4.6 MB). Nothing else
+  changes: the two files send the same signal, so the two ends may use different ones.
 
 ## Rules
 
